@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOLTLINE: Moto Brawl</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f16; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #hud { pointer-events: none; }
+  #namebox { position: fixed; left: 50%; bottom: 4%; transform: translateX(-50%); display: none; text-align: center;
+             font: bold 13px sans-serif; color: #ffd9a0; letter-spacing: 2px; }
+  #namebox input { display: block; margin: 6px auto 0; width: 240px; padding: 8px 12px; font: bold 20px sans-serif; text-align: center;
+             color: #fff; background: rgba(10,14,22,0.7); border: 2px solid #ffd84f; border-radius: 8px; outline: none; text-transform: uppercase; }
+  #namebox .cond { margin-top: 10px; font-size: 12px; }
+  #namebox select { font: bold 13px sans-serif; color: #fff; background: rgba(10,14,22,0.8); border: 1px solid #ffd84f; border-radius: 5px; padding: 3px 4px; }
+  #namebox .mp { margin-top: 12px; font-size: 12px; }
+  #namebox button { font: bold 13px sans-serif; color: #111; background: #ffd84f; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; margin-top: 6px; }
+  #namebox #mpcode { display: inline-block; width: 90px; font-size: 15px; padding: 5px 8px; margin: 6px 0 0; }
+  #mpstatus { margin-top: 6px; min-height: 16px; color: #fff; font-size: 14px; letter-spacing: 1px; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+             color: #fff; font: bold 22px sans-serif; letter-spacing: 2px; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="loading">LOADING…</div>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+<div id="namebox">YOUR RIDER NAME<input id="pname" maxlength="12" placeholder="TYPE YOUR NAME" autocomplete="off">
+  <div class="cond">TIME <select id="ctime"><option value="random">Random</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select>
+  &nbsp; WEATHER <select id="cweather"><option value="random">Random</option><option value="dry">Dry</option><option value="rain">Rain</option></select></div>
+  <div class="mp">PLAY WITH A FRIEND ONLINE (each on your own device)<br>
+    <button id="mphost">HOST A RACE</button> &nbsp;or&nbsp; <input id="mpcode" maxlength="5" placeholder="CODE"> <button id="mpjoin">JOIN</button>
+    <div id="mpstatus"></div></div></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="audio.js?v=10"></script>
+<script type="module" src="main.js?v=10"></script>
+</body>
+</html>
