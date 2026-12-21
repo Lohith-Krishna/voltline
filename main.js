@@ -1707,7 +1707,7 @@ function drawHud() {
   for (const p of sparks) { ctx.fillStyle = p.color; ctx.globalAlpha = Math.min(1, p.t * 2); ctx.fillRect(p.x, p.y, 4, 4); }
   ctx.globalAlpha = 1;
   ctx.fillStyle = 'rgba(10,14,22,0.5)';
-  ctx.beginPath(); ctx.roundRect(10, 12, 290, 100, 10); ctx.roundRect(W - 252, 10, 240, 114, 10); ctx.roundRect(SX, SY, 140, 76, 10); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(10, 12, 290, 124, 10); ctx.roundRect(W - 252, 10, 240, 114, 10); ctx.roundRect(SX, SY, 140, 76, 10); ctx.fill();
   ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.font = 'bold 44px sans-serif'; ctx.fillStyle = pl.boosting ? '#ffcc55' : '#fff';
   ctx.fillText(Math.round(pl.speed * 3.6), SX + 128, SY + 54);
   ctx.font = 'bold 13px sans-serif'; ctx.fillStyle = '#bcc6d6'; ctx.fillText('KM/H', SX + 128, SY + 70);
@@ -1741,17 +1741,26 @@ function drawHud() {
     ctx.restore(); ctx.globalAlpha = 1;
     centerText('“' + sadMsg + '”', H / 2 + 60, 22, '#e6eefc'); centerText('+5 SECONDS', H / 2 + 92, 18, '#9fd0ff');
   }
-  const px = 22, pw = 266, py = 98, total = LAPS * L;
+  const px = 22, pw = 266, py = 106, total = LAPS * L, done = clamp(pl.s / total, 0, 1);
   ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(px, py, pw, 3);
+  ctx.fillStyle = 'rgba(255,216,79,0.55)'; ctx.fillRect(px, py, pw * done, 3);      // the part you've ridden
+  { // how much is left: distance, laps and percent
+    const leftM = Math.max(0, total - pl.s), lapsLeft = Math.max(0, LAPS - Math.floor(pl.s / L) - 1);
+    ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd84f';
+    ctx.fillText((leftM / 1000).toFixed(1) + ' KM TO GO', px, 128);
+    ctx.fillStyle = '#9fb0c4'; ctx.textAlign = 'right';
+    ctx.fillText(Math.round(done * 100) + '% DONE  ·  ' + (lapsLeft === 0 ? 'FINAL LAP' : lapsLeft + (lapsLeft === 1 ? ' MORE LAP' : ' MORE LAPS')), px + pw, 128);
+    ctx.textAlign = 'left';
+  }
   for (const r of rivals) { ctx.fillStyle = r.color; ctx.fillRect(px + pw * clamp(r.s / total, 0, 1) - 2, py - 3, 4, 9); }
   ctx.fillStyle = '#ffd84f'; ctx.fillRect(px + pw * clamp(pl.s / total, 0, 1) - 3, py - 5, 6, 13);
   // standings: everyone in race order, with the gap to you
   const order = [{ name: playerName, s: pl.s, me: true, color: '#ffd84f' }, ...rivals.map(o => ({ name: o.name, s: o.s, color: o.color }))];
   if (mp.on) order.push({ name: mp.remote.name, s: mp.remote.s, color: '#e63946', friend: true });
   order.sort((a, b) => b.s - a.s);
-  ctx.fillStyle = 'rgba(10,14,22,0.5)'; ctx.beginPath(); ctx.roundRect(10, 120, 200, order.length * 19 + 10, 8); ctx.fill();
+  ctx.fillStyle = 'rgba(10,14,22,0.5)'; ctx.beginPath(); ctx.roundRect(10, 144, 200, order.length * 19 + 10, 8); ctx.fill();
   order.forEach((o, k) => {
-    const y = 138 + k * 19;
+    const y = 162 + k * 19;
     if (o.me) { ctx.fillStyle = 'rgba(255,216,79,0.2)'; ctx.fillRect(12, y - 14, 196, 18); }
     ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.font = 'bold 13px sans-serif';
     ctx.fillStyle = '#9aa6b8'; ctx.fillText(String(k + 1), 18, y);
