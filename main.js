@@ -793,17 +793,23 @@ function poseRider(rd, o, time) {
   const S = V(Hc.x - hang * 0.1, Hc.y + Math.cos(phi) * 0.56, Hc.z + Math.sin(phi) * 0.56);
   setLimb(rd.torso, Hc, S); rd.torso.scale.x = 1.35; rd.torso.scale.z = 0.88;
   rd.pelvis.position.copy(Hc);
-  const head = o.slump ? V(S.x, S.y + 0.13, S.z + 0.15) : V(S.x - look * 0.03, S.y + 0.2 - 0.06 * tuck, S.z + 0.08 + 0.05 * tuck);
+  const head = o.shrug ? V(S.x + Math.sin(time * 3) * 0.04, S.y + 0.2, S.z + 0.08) : o.slump ? V(S.x, S.y + 0.13, S.z + 0.15) : V(S.x - look * 0.03, S.y + 0.2 - 0.06 * tuck, S.z + 0.08 + 0.05 * tuck);
   setLimb(rd.neck, S, head);
   rd.helmet.position.copy(head);
-  rd.helmet.rotation.set(o.slump ? 0.7 : -0.15 + 0.25 * tuck, o.slump ? Math.sin(time * 1.3) * 0.25 : -look * 0.8, hang * 0.2);
+  rd.helmet.rotation.set(o.shrug ? -0.05 : o.slump ? 0.7 : -0.15 + 0.25 * tuck, o.slump ? Math.sin(time * 1.3) * 0.25 : -look * 0.8, o.shrug ? Math.sin(time * 3) * 0.25 : hang * 0.2);
   const act = o.swing || o.kick ? -(o.dir || 1) : 0;           // local side doing the move
   const p = clamp(o.t || 0, 0, 1), e = Math.sin(p * Math.PI);
   rd.club.visible = false;
   [1, -1].forEach((side, k) => {
     const sh = V(S.x + side * 0.2, S.y - 0.03, S.z - 0.02);
     let elbow, hand;
-    if (o.surrender) {
+    if (o.facepalm && side === 1) {
+      [elbow, hand] = ik2(sh, V(S.x + 0.04, S.y + 0.16, S.z + 0.2), 0.3, 0.3, V(1, -0.6, 0.2));
+    } else if (o.shrug) {
+      const up = 0.06 * Math.abs(Math.sin(time * 3));
+      sh.y += up;
+      [elbow, hand] = ik2(sh, V(side * 0.52, S.y - 0.08 + up, S.z + 0.28), 0.3, 0.3, V(side, -0.8, -0.2));
+    } else if (o.surrender) {
       [elbow, hand] = ik2(sh, V(side * 0.5, S.y + 0.5, S.z - 0.02), 0.3, 0.3, V(side, -0.2, -0.3));
     } else if (o.slump) {
       [elbow, hand] = ik2(sh, V(side * 0.3, S.y - 0.5, S.z + 0.12), 0.3, 0.3, V(side, 0, -0.4));
@@ -1474,7 +1480,7 @@ function update(dt) {
     else recordMsg = 'RECORD  ' + fmt(best);
   }
   if (racing && pl.s >= LAPS * L) { state = 'finished'; finishPlace = rank; say(finishPlace === 1 ? 'YOU WIN!' : 'FINISHED P' + finishPlace, '#ff7');
-    if (finishPlace > 3) { sadT = 0; Sound.sad(); sadMsg = pick(['SO CLOSE… NOT REALLY', 'THE PACK LEFT YOU BEHIND', 'BETTER LUCK NEXT TIME', 'NO TROPHY TODAY']); }
+    if (finishPlace > 3) { sadT = 0; Sound.trombone(); sadMsg = pick(['WELL… THAT HAPPENED.', 'THE BIKE WAS FASTER IN YOUR HEAD.', 'EVEN THE PEDESTRIANS BEAT YOU.', 'NICE SIGHTSEEING TOUR, ' + playerName + '.', 'THE TROPHY SAYS: MAYBE NEXT TIME.']); }
     if (finishPlace <= 3) { winT = 0; nextFirework = 0.3; Sound.fanfare(); spawnConfetti(finishPlace === 1 ? 260 : 120); } }
   if (winT >= 0) {
     winT += dt;
@@ -1625,7 +1631,9 @@ function syncScene() {
   poseRider(playerRig.rider, {
     footDown: pl.down <= 0 && pl.speed < 1.2 && state !== 'title',
     cheer: winT >= 0 && pl.down <= 0 ? (pl.speed < 1.2 ? 2 : 1) : 0,
-    slump: sadT >= 0 && pl.speed < 6, surrender: pl.bust > 0 && pl.speed < 4,
+    // lost race: facepalm, then a big shrug, over and over
+    slump: sadT >= 0 && pl.speed < 6 && sadT % 4.5 < 2.2, facepalm: sadT >= 0 && pl.speed < 6 && sadT % 4.5 < 2.2,
+    shrug: sadT >= 0 && pl.speed < 6 && sadT % 4.5 >= 2.2, surrender: pl.bust > 0 && pl.speed < 4,
     tuck: pl.down > 0 ? 0 : pl.boosting ? 1 : clamp((sp - 0.5) / 0.45, 0, 1), hang: pl.down > 0 ? 0 : clamp(pl.lean / 0.42, -1, 1), look, seed: 1,
     swing: pl.act && !pl.act.kick, kick: pl.act && pl.act.kick, dir: pl.act ? pl.act.dir : 1, t: pl.act ? pl.act.t : 0,
     flash: pl.invul > 0 && Math.floor(pl.invul * 20) % 2 === 0
@@ -1693,6 +1701,11 @@ function syncScene() {
   } else if (pl.bust > 0 && state === 'race') {
     const want = base.clone().addScaledVector(R[i], 6.5).addScaledVector(TF[i], 4.5).add(V(0, 2.1, 0));
     camera.position.lerp(want, 0.08); camera.lookAt(base.x, base.y + 1.2, base.z);
+  } else if (state === 'finished' && sadT > 1) {
+    // lost: look at the rider from the front so the facepalm and shrug show
+    const want = base.clone().addScaledVector(TF[i], 4.6).addScaledVector(R[i], 1.4).add(V(0, 2.5, 0));
+    camera.position.lerp(want, 0.08);
+    const at = base.clone().addScaledVector(TF[i], 1.2).add(V(0, 2.2, 0)); camera.lookAt(at);   // aim a little above the rider so he sits under the text
   } else if (state === 'finished' && winT > 1.5) {
     const a = (winT - 1.5) * 0.35 + Math.atan2(TF[i].x, TF[i].z) + Math.PI;
     const want = base.clone().add(V(Math.sin(a) * 5.8, 2 + Math.sin(winT * 0.4) * 0.5, Math.cos(a) * 5.8));
@@ -1881,13 +1894,15 @@ function drawHud() {
   ctx.globalAlpha = 1;
   if (state === 'countdown') { const n = Math.ceil(countdown - 0.5); centerText(n > 0 ? String(n) : 'GO!', H / 2 - 40, 110, n > 0 ? '#ffd84f' : '#7f7'); }
   if (state === 'finished' || state === 'wrecked') {
-    if (sadT >= 0) { ctx.fillStyle = 'rgba(40,50,70,' + clamp(sadT / 3, 0, 1) * 0.35 + ')'; ctx.fillRect(0, 0, W, H); }   // colour drains away
-    ctx.fillStyle = 'rgba(5,8,15,' + (winT >= 0 ? clamp((winT - 4) / 4, 0, 1) * 0.45 + 0.1 : 0.55) + ')'; ctx.fillRect(0, 0, W, H);
+    if (sadT >= 0) { ctx.fillStyle = 'rgba(40,50,70,' + clamp(sadT / 3, 0, 1) * 0.25 + ')'; ctx.fillRect(0, 0, W, H); }   // colour drains away
+    ctx.fillStyle = 'rgba(5,8,15,' + (sadT >= 0 ? 0.15 : winT >= 0 ? clamp((winT - 4) / 4, 0, 1) * 0.45 + 0.1 : 0.55) + ')'; ctx.fillRect(0, 0, W, H);
     if (state === 'finished') {
       centerText(finishPlace === 1 ? 'CHAMPION OF THE ROAD' : 'FINISHED  P' + finishPlace, 190, 48, finishPlace === 1 ? '#ffd84f' : finishPlace <= 3 ? '#9fd8ff' : '#8c97a6');
       centerText('TIME ' + fmt(raceTime) + '    KNOCKOUTS ' + kos + (bestLapRun ? '    BEST LAP ' + fmt(bestLapRun) : ''), 250, 22, '#fff');
-      centerText(recordMsg, 288, 22, recordMsg.startsWith('NEW') ? '#7f7' : '#cfe');
+      centerText(recordMsg, finishPlace <= 3 ? 112 : 288, 18, recordMsg.startsWith('NEW') ? '#7f7' : '#cfe');
       if (finishPlace > 3) centerText(sadMsg, 140, 26, '#9aa6b6');
+      if (finishPlace === 1) centerText('CONGRATULATIONS, ' + playerName + '!  YOU BEAT THEM ALL.', 330 - 42, 22, '#fff4c2');
+      else if (finishPlace <= 3) centerText('WELL RIDDEN, ' + playerName + '!  A PODIUM FINISH.', 330 - 42, 20, '#e6eefc');
       if (finishPlace <= 3) centerText(['🏆  GOLD', '🥈  SILVER', '🥉  BRONZE'][finishPlace - 1], 140, 30 + (finishPlace === 1 ? Math.sin(time * 6) * 3 : 0), ['#ffd84f', '#dfe6ee', '#e0a46a'][finishPlace - 1]);
     } else { centerText('WRECKED', 190, 64, '#ff3b3b'); centerText('You came off the bike.', 260, 20, '#fff'); }
     drawConfetti(Math.min(0.05, hudDt));

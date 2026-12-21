@@ -124,6 +124,13 @@ const Sound = (() => {
       for (const [f, at, d] of notes) { tone(f, t + at, d, 'triangle', 0.13, sfxBus, 1400); tone(f / 2, t + at, d, 'sawtooth', 0.05, sfxBus, 600); }
       tone(165, t + 1.35, 1.6, 'sine', 0.1, sfxBus, 800);
     },
+    // comedy "wah wah wah waaah" for a lost race
+    trombone() {
+      init(); const t = ac.currentTime + 0.1;
+      const notes = [[311, 0, 0.42], [294, 0.45, 0.42], [277, 0.9, 0.42]];
+      for (const [f, at, d] of notes) { tone(f, t + at, d, 'sawtooth', 0.11, sfxBus, 900); tone(f * 1.003, t + at, d, 'square', 0.04, sfxBus, 700); }
+      for (let k = 0; k < 14; k++) { const f = 262 + (k % 2 ? 7 : -7); tone(f, t + 1.35 + k * 0.09, 0.1, 'sawtooth', 0.11 * (1 - k / 18), sfxBus, 900); }
+    },
     // firework: launch whistle, then a bang and crackle
     firework(delay = 0) {
       if (!ac) return; const t = ac.currentTime + delay;
