@@ -526,6 +526,90 @@ function drawConfetti(dt) {
     ctx.fillStyle = c.c; ctx.fillRect(-c.w / 2, -c.w * 0.3, c.w, c.w * 0.6); ctx.restore();
   }
 }
+// ---- people: walkers on the city pavements and the beach; they cheer when riders fly past
+const people = [];
+const PG = {
+  leg: new THREE.CapsuleGeometry(0.07, 0.42, 3, 8).translate(0, -0.28, 0),
+  arm: new THREE.CapsuleGeometry(0.05, 0.36, 3, 8).translate(0, -0.22, 0),
+  torso: new THREE.CapsuleGeometry(0.17, 0.32, 4, 10),
+  head: new THREE.SphereGeometry(0.11, 14, 10),
+  hair: new THREE.SphereGeometry(0.115, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+  shoe: new THREE.BoxGeometry(0.1, 0.07, 0.22).translate(0, -0.03, 0.04)
+};
+function buildPerson(beach) {
+  const skin = std(pick(['#f1c7a5', '#d9a27c', '#b47a55', '#8a5a3b', '#5e3b26']), 0.7);
+  const top = std(beach ? pick(['#ffffff', '#ff7a59', '#3fa7d6', '#ffd166', '#7bd389', '#f4a7c3']) : pick(['#2b2f36', '#4a5568', '#8b2e2e', '#2f5d8a', '#d8d2c4', '#3b6b4c', '#c27c2c']), 0.85);
+  const legs = beach ? skin : std(pick(['#23314d', '#2a2a2a', '#5b4a3a', '#6b7280', '#1f3b2d']), 0.9);
+  const hair = std(pick(['#1c1410', '#3b2414', '#6b4423', '#c9a36b', '#888888']), 0.8);
+  const shoe = std(beach ? '#c9a36b' : '#1a1a1a', 0.6);
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const torso = new THREE.Mesh(PG.torso, top); torso.position.y = 1.2; body.add(torso);
+  if (beach) { const shorts = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.18, 0.2, 10), std(pick(['#1d4e89', '#e63946', '#2a9d8f', '#f4a261']), 0.9)); shorts.position.y = 0.93; body.add(shorts); }
+  const head = new THREE.Mesh(PG.head, skin); head.position.y = 1.62; body.add(head);
+  const hr = new THREE.Mesh(PG.hair, hair); hr.position.y = 1.64; hr.rotation.x = -0.25; body.add(hr);
+  const limbs = {};
+  for (const side of [-1, 1]) {
+    const hip = new THREE.Group(); hip.position.set(side * 0.09, 0.95, 0); body.add(hip);
+    const leg = new THREE.Mesh(PG.leg, legs); hip.add(leg);
+    const sh = new THREE.Mesh(PG.shoe, shoe); sh.position.y = -0.84; hip.add(sh);
+    const shoulder = new THREE.Group(); shoulder.position.set(side * 0.24, 1.42, 0); body.add(shoulder);
+    const arm = new THREE.Mesh(PG.arm, beach ? skin : top); shoulder.add(arm);
+    const hand = new THREE.Mesh(PG.head, skin); hand.scale.setScalar(0.38); hand.position.y = -0.47; shoulder.add(hand);
+    limbs[side] = { hip, shoulder };
+  }
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.scale.setScalar(rand(0.9, 1.08));
+  scene.add(root);
+  return { root, body, limbs };
+}
+function buildPeople() {
+  const spots = [];
+  for (let s = 60; s < L - 60; s += 9) {
+    const z = ZONE[sIdx(s)];
+    if (z === 'city' && Math.random() < 0.55) spots.push({ s, beach: false, x: (Math.random() < 0.5 ? -1 : 1) * rand(ROAD + 2.4, ROAD + 4.6) });
+    if (z === 'coast' && Math.random() < 0.45) spots.push({ s, beach: true, x: rand(14, 30) });
+  }
+  const max = TOUCH ? 45 : 80;
+  while (spots.length > max) spots.splice(Math.floor(Math.random() * spots.length), 1);
+  for (const sp of spots) {
+    const rig = buildPerson(sp.beach);
+    const walking = Math.random() < 0.75;
+    people.push({ ...rig, s: sp.s, x: sp.x, home: sp.s, zone: ZONE[sIdx(sp.s)], dir: Math.random() < 0.5 ? 1 : -1,
+      v: walking ? rand(1.1, 1.6) : 0, phase: rand(0, 6), cheer: 0, turn: 0, yaw0: rand(-1, 1) });
+  }
+}
+function updatePeople(dt) {
+  const ps = player.s;
+  for (const p of people) {
+    const g = gapOf(p.s, ps), near = Math.abs(g) < 320;
+    p.root.visible = near; if (!near) continue;
+    // walk up and down their stretch of pavement / beach
+    if (p.v > 0) {
+      p.s += p.v * p.dir * dt; p.phase += p.v * 4.2 * dt;
+      if (Math.abs(p.s - p.home) > 60 || ZONE[sIdx(p.s)] !== p.zone) { p.dir *= -1; p.s += p.v * p.dir * dt * 2; }
+    }
+    // step out of the way of a bike coming at them
+    for (const rr of [player, ...rivals]) {
+      const gg = gapOf(p.s, rr.s);
+      if (gg > 0 && gg < 18 && Math.abs(rr.x - p.x) < 2.5 && rr.speed > 8) p.x += Math.sign(p.x - rr.x || 1) * 6 * dt;
+    }
+    // cheer when riders go past close by
+    if (Math.abs(g) < 22 && player.speed > 25 && p.cheer <= 0 && Math.random() < dt * 2) p.cheer = rand(1.2, 2.2);
+    p.cheer = Math.max(0, p.cheer - dt);
+    const i = sIdx(p.s), pos = trackPos(p.s, p.x); pos.y = groundY(i, p.x) - 0.02;
+    p.root.position.copy(pos);
+    const face = p.cheer > 0 ? Math.atan2(R[i].x * -Math.sign(p.x), R[i].z * -Math.sign(p.x)) : Math.atan2(TF[i].x * p.dir, TF[i].z * p.dir) + (p.v ? 0 : p.yaw0);
+    let dy = face - p.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); p.root.rotation.y += dy * Math.min(1, dt * 6);
+    const sw = p.v > 0 && p.cheer <= 0 ? Math.sin(p.phase) : 0, br = Math.sin(time * 1.6 + p.phase) * 0.02;
+    p.limbs[1].hip.rotation.x = sw * 0.5; p.limbs[-1].hip.rotation.x = -sw * 0.5;
+    p.body.position.y = Math.abs(Math.sin(p.phase)) * 0.04 * (p.v > 0 ? 1 : 0) + br;
+    for (const side of [-1, 1]) {
+      const sh = p.limbs[side].shoulder;
+      if (p.cheer > 0) { sh.rotation.x = Math.PI * 0.95; sh.rotation.z = side * (0.25 + 0.2 * Math.sin(time * 12 + side)); }
+      else { sh.rotation.x = -sw * 0.45 * side; sh.rotation.z = side * 0.06; }
+    }
+  }
+}
 function populate() {
   const side = () => (Math.random() < 0.5 ? -1 : 1);
   for (let s = 40; s < L - 20; s += 3) {
@@ -1398,6 +1482,7 @@ function update(dt) {
     if (finishPlace === 1 && winT > 1.2 && winT < 1.3 + dt) spawnConfetti(160);
   }
   updateFireworks(dt);
+  updatePeople(dt);
   if (sadT >= 0) sadT += dt;
 }
 
@@ -1815,6 +1900,7 @@ buildTrack();
 buildWorld();
 populate();
 buildCans();
+buildPeople();
 setupActors();
 resetRace();
 applyConditions();
