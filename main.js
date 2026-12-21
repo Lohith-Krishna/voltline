@@ -482,6 +482,48 @@ function mergeTwo(a, b) {
   idx.set(ia); for (let k = 0; k < ib.length; k++) idx[ia.length + k] = ib[k] + na;
   g.setIndex(new THREE.BufferAttribute(idx, 1)); return g;
 }
+// ---- celebration: fireworks in the sky ahead and confetti over the screen
+const FW = { list: [], geo: null, pts: null };
+{
+  const N = 1800, geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+  const mat = new THREE.PointsMaterial({ size: 1.4, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  FW.geo = geo; FW.pts = new THREE.Points(geo, mat); FW.pts.frustumCulled = false; scene.add(FW.pts);
+  for (let k = 0; k < N; k++) FW.list.push({ p: V(), v: V(), c: new THREE.Color(), life: 0 });
+}
+let fwNext = 0;
+function launchFirework() {
+  const pl = player, i = sIdx(pl.s + 60), side = rand(-1, 1) * 25;
+  const centre = trackPos(pl.s + rand(40, 90), side).add(V(0, rand(28, 50), 0));
+  const col = new THREE.Color().setHSL(Math.random(), 1, 0.6), col2 = new THREE.Color().setHSL(Math.random(), 1, 0.7);
+  for (let n = 0; n < 150; n++) {
+    const f = FW.list[fwNext]; fwNext = (fwNext + 1) % FW.list.length;
+    const d = V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(rand(10, 17));
+    f.p.copy(centre); f.v.copy(d); f.c.copy(n % 3 ? col : col2); f.life = rand(1.4, 2.2);
+  }
+}
+function updateFireworks(dt) {
+  const pos = FW.geo.attributes.position, col = FW.geo.attributes.color;
+  FW.list.forEach((f, k) => {
+    if (f.life > 0) { f.life -= dt; f.v.y -= 6 * dt; f.v.multiplyScalar(1 - 1.2 * dt); f.p.addScaledVector(f.v, dt); }
+    const a = clamp(f.life, 0, 1);
+    pos.setXYZ(k, f.p.x, f.life > 0 ? f.p.y : -9999, f.p.z); col.setXYZ(k, f.c.r * a, f.c.g * a, f.c.b * a);
+  });
+  pos.needsUpdate = col.needsUpdate = true;
+}
+function spawnConfetti(n) {
+  const cols = ['#ffd84f', '#ff5a5a', '#5ab4ff', '#7dff7d', '#ff8af0', '#ffffff'];
+  for (let k = 0; k < n; k++) confetti.push({ x: rand(0, 1), y: rand(-0.5, -0.02), vy: rand(0.12, 0.3), vx: rand(-0.05, 0.05), r: rand(0, 6), vr: rand(-8, 8), w: rand(5, 10), c: pick(cols) });
+}
+function drawConfetti(dt) {
+  for (let k = confetti.length - 1; k >= 0; k--) {
+    const c = confetti[k]; c.y += c.vy * dt; c.x += (c.vx + Math.sin(time * 3 + k) * 0.03) * dt; c.r += c.vr * dt;
+    if (c.y > 1.1) { confetti.splice(k, 1); continue; }
+    ctx.save(); ctx.translate(c.x * W, c.y * H); ctx.rotate(c.r); ctx.scale(1, Math.abs(Math.cos(c.r * 1.7)) + 0.15);
+    ctx.fillStyle = c.c; ctx.fillRect(-c.w / 2, -c.w * 0.3, c.w, c.w * 0.6); ctx.restore();
+  }
+}
 function populate() {
   const side = () => (Math.random() < 0.5 ? -1 : 1);
   for (let s = 40; s < L - 20; s += 3) {
@@ -627,17 +669,25 @@ function poseRider(rd, o, time) {
   const S = V(Hc.x - hang * 0.1, Hc.y + Math.cos(phi) * 0.56, Hc.z + Math.sin(phi) * 0.56);
   setLimb(rd.torso, Hc, S); rd.torso.scale.x = 1.35; rd.torso.scale.z = 0.88;
   rd.pelvis.position.copy(Hc);
-  const head = V(S.x - look * 0.03, S.y + 0.2 - 0.06 * tuck, S.z + 0.08 + 0.05 * tuck);
+  const head = o.slump ? V(S.x, S.y + 0.13, S.z + 0.15) : V(S.x - look * 0.03, S.y + 0.2 - 0.06 * tuck, S.z + 0.08 + 0.05 * tuck);
   setLimb(rd.neck, S, head);
   rd.helmet.position.copy(head);
-  rd.helmet.rotation.set(-0.15 + 0.25 * tuck, -look * 0.8, hang * 0.2);
+  rd.helmet.rotation.set(o.slump ? 0.7 : -0.15 + 0.25 * tuck, o.slump ? Math.sin(time * 1.3) * 0.25 : -look * 0.8, hang * 0.2);
   const act = o.swing || o.kick ? -(o.dir || 1) : 0;           // local side doing the move
   const p = clamp(o.t || 0, 0, 1), e = Math.sin(p * Math.PI);
   rd.club.visible = false;
   [1, -1].forEach((side, k) => {
     const sh = V(S.x + side * 0.2, S.y - 0.03, S.z - 0.02);
     let elbow, hand;
-    if (o.swing && side === act) {
+    if (o.surrender) {
+      [elbow, hand] = ik2(sh, V(side * 0.5, S.y + 0.5, S.z - 0.02), 0.3, 0.3, V(side, -0.2, -0.3));
+    } else if (o.slump) {
+      [elbow, hand] = ik2(sh, V(side * 0.3, S.y - 0.5, S.z + 0.12), 0.3, 0.3, V(side, 0, -0.4));
+    } else if (o.cheer && (side === -1 || o.cheer === 2)) {
+      // celebrating: punch the air (both arms once stopped)
+      const pump = Math.abs(Math.sin(time * 5 + (side > 0 ? 1.2 : 0)));
+      [elbow, hand] = ik2(sh, V(side * 0.42, S.y + 0.42 + 0.14 * pump, S.z + 0.05), 0.3, 0.3, V(side, 0, -0.6));
+    } else if (o.swing && side === act) {
       [elbow, hand] = ik2(sh, V(side * (0.55 + 0.15 * e), S.y + 0.1 - 0.15 * e, S.z + 0.12), 0.3, 0.3, V(side, -0.3, -0.5));
       const a = lerp(-2.3, 0.5, p), cd = V(side * Math.cos(a), -Math.sin(a), 0.2).normalize();
       setLimb(rd.club, hand, hand.clone().addScaledVector(cd, 0.7)); rd.club.visible = true;
@@ -719,6 +769,8 @@ const RIVALS = [
   ['Nova Pell', '#2471a3'], ['Grinder', '#7b241c'], ['Tamsin Hex', '#d0d3d4']
 ];
 const player = {}, rivals = [], traffic = [], police = [];
+let hudDt = 0, lastHud = 0, sadT = -1, sadMsg = '';
+let winT = -1, nextFirework = 0; const confetti = [];
 let lapStart = 0, lastLap = 0, bestLapRun = 0, recordMsg = '';
 let headlight = null, gear = 1, slowmo = 0, crashCam = 0, mirrorOn = true, replay = null;
 const COND = { tod: 'day', rain: false };
@@ -768,7 +820,7 @@ function setupActors() {
 function resetRace() {
   Object.assign(player, { s: 0, x: 0, vx: 0, speed: 0, hp: 100, nitro: 40, lean: 0, invul: 0, cd: 0, act: null, boosting: false,
     down: 0, crashDir: 1, crashSpeed: 0, wheelie: 0, wheelieT: 0, wheelieDone: false });
-  REC.length = 0; replay = null; slowmo = 0; crashCam = 0; lapStart = 0; lastLap = 0; bestLapRun = 0; recordMsg = '';
+  REC.length = 0; replay = null; slowmo = 0; crashCam = 0; lapStart = 0; lastLap = 0; bestLapRun = 0; recordMsg = ''; winT = -1; sadT = -1; confetti.length = 0; for (const f of FW.list) f.life = 0;
   raceTime = 0; kos = 0; finishPlace = 0; shake = 0; messages = []; sparks = [];
   rivals.forEach((r, i) => Object.assign(r, {
     s: 6 + i * 6, x: LANES[i % 3] + rand(-0.6, 0.6), speed: 0, base: MAX * rand(0.86, 0.97) * LV.rival, hp: 100, down: 0, cd: rand(1, 3),
@@ -1013,7 +1065,8 @@ const aiHere = () => !(mp.on && !mp.host);      // false on the joining device: 
 function endPursuit() { pursuit = false; police.forEach(c => { c.chasing = false; c.grab = 0; }); Sound.siren(false); }
 function bust(c) {
   player.bust = 3; raceTime += 5; heat = 0; endPursuit();
-  say('BUSTED!  +5 SEC PENALTY', '#4aa8ff'); Sound.crash();
+  say('BUSTED!  +5 SEC PENALTY', '#4aa8ff'); Sound.crash(); Sound.sad();
+  sadMsg = pick(['PULL OVER, RIDER.', 'LICENCE AND REGISTRATION.', 'NOT SO FAST, HOTSHOT.', 'YOU HAVE THE RIGHT TO REMAIN SLOW.']);
   c.speed = 0; c.down = 0;
 }
 function updatePolice(c, dt) {
@@ -1226,7 +1279,16 @@ function update(dt) {
     if (!best || raceTime < best) { localStorage.setItem(key, raceTime.toFixed(3)); recordMsg = 'NEW RECORD TIME!'; }
     else recordMsg = 'RECORD  ' + fmt(best);
   }
-  if (racing && pl.s >= LAPS * L) { state = 'finished'; finishPlace = rank; say(finishPlace === 1 ? 'YOU WIN!' : 'FINISHED P' + finishPlace, '#ff7'); }
+  if (racing && pl.s >= LAPS * L) { state = 'finished'; finishPlace = rank; say(finishPlace === 1 ? 'YOU WIN!' : 'FINISHED P' + finishPlace, '#ff7');
+    if (finishPlace > 3) { sadT = 0; Sound.sad(); sadMsg = pick(['SO CLOSE… NOT REALLY', 'THE PACK LEFT YOU BEHIND', 'BETTER LUCK NEXT TIME', 'NO TROPHY TODAY']); }
+    if (finishPlace <= 3) { winT = 0; nextFirework = 0.3; Sound.fanfare(); spawnConfetti(finishPlace === 1 ? 260 : 120); } }
+  if (winT >= 0) {
+    winT += dt;
+    if (finishPlace === 1 && winT < 14 && (nextFirework -= dt) <= 0) { nextFirework = rand(0.35, 0.9); launchFirework(); Sound.firework(); }
+    if (finishPlace === 1 && winT > 1.2 && winT < 1.3 + dt) spawnConfetti(160);
+  }
+  updateFireworks(dt);
+  if (sadT >= 0) sadT += dt;
 }
 
 // ---------------------------------------------------------------- weather and time of day
@@ -1366,6 +1428,8 @@ function syncScene() {
   for (const r of rivals) { const g = Math.abs(gapOf(r.s, pl.s)); if (r.down <= 0 && g < near) { near = g; look = clamp((r.x - pl.x) / 2, -1, 1); } }
   poseRider(playerRig.rider, {
     footDown: pl.down <= 0 && pl.speed < 1.2 && state !== 'title',
+    cheer: winT >= 0 && pl.down <= 0 ? (pl.speed < 1.2 ? 2 : 1) : 0,
+    slump: sadT >= 0 && pl.speed < 6, surrender: pl.bust > 0 && pl.speed < 4,
     tuck: pl.down > 0 ? 0 : pl.boosting ? 1 : clamp((sp - 0.5) / 0.45, 0, 1), hang: pl.down > 0 ? 0 : clamp(pl.lean / 0.42, -1, 1), look, seed: 1,
     swing: pl.act && !pl.act.kick, kick: pl.act && pl.act.kick, dir: pl.act ? pl.act.dir : 1, t: pl.act ? pl.act.t : 0,
     flash: pl.invul > 0 && Math.floor(pl.invul * 20) % 2 === 0
@@ -1430,6 +1494,14 @@ function syncScene() {
     const want = base.clone().addScaledVector(R[i], side * 6.5).addScaledVector(TF[i], 3 + Math.min(6, t * 3)).add(V(0, 2.4, 0));
     camera.position.lerp(want, 0.08);
     camera.lookAt(base.clone().addScaledVector(TF[i], Math.min(6, t * 3)).add(V(0, 0.6, 0)));
+  } else if (pl.bust > 0 && state === 'race') {
+    const want = base.clone().addScaledVector(R[i], 6.5).addScaledVector(TF[i], 4.5).add(V(0, 2.1, 0));
+    camera.position.lerp(want, 0.08); camera.lookAt(base.x, base.y + 1.2, base.z);
+  } else if (state === 'finished' && winT > 1.5) {
+    const a = (winT - 1.5) * 0.35 + Math.atan2(TF[i].x, TF[i].z) + Math.PI;
+    const want = base.clone().add(V(Math.sin(a) * 5.8, 2 + Math.sin(winT * 0.4) * 0.5, Math.cos(a) * 5.8));
+    camera.position.lerp(want, 0.05);
+    camera.lookAt(base.x, base.y + 1.1, base.z);
   } else if (state === 'title') {
     const a = time * 0.25;
     camera.position.copy(base).add(V(Math.cos(a) * 5.5, 2.2, Math.sin(a) * 5.5));
@@ -1477,6 +1549,7 @@ function centerText(text, y, size, color) {
   ctx.fillStyle = color; ctx.fillText(text, W / 2, y);
 }
 function drawHud() {
+  const nowH = performance.now() / 1000; hudDt = lastHud ? nowH - lastHud : 0; lastHud = nowH;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, hud.width, hud.height);
   ctx.setTransform(hudScale, 0, 0, hudScale, 0, 0);
   if (state === 'replay') {
@@ -1546,7 +1619,17 @@ function drawHud() {
     const d = Math.min(...police.filter(c => c.chasing).map(c => Math.abs(gapOf(c.s, pl.s))));
     centerText('POLICE PURSUIT  ·  ' + Math.round(d) + ' m', mirrorOn ? 100 : 40, 22, '#6fb6ff');
   }
-  if (pl.bust > 0) { ctx.fillStyle = 'rgba(20,40,120,0.35)'; ctx.fillRect(0, 0, W, H); centerText('BUSTED', H / 2 - 30, 72, '#9fd0ff'); }
+  if (pl.bust > 0) {
+    // flashing red/blue, a stamped BUSTED and the officer's line
+    const fl = Math.floor(time * 6) % 2;
+    ctx.fillStyle = fl ? 'rgba(200,30,40,0.22)' : 'rgba(30,70,220,0.22)'; ctx.fillRect(0, 0, W, H);
+    const k = clamp((3 - pl.bust) * 5, 0, 1), sz = 110 - 30 * k;
+    ctx.save(); ctx.translate(W / 2, H / 2 - 40); ctx.rotate(-0.12); ctx.globalAlpha = k;
+    ctx.strokeStyle = '#ff4646'; ctx.lineWidth = 6; ctx.strokeRect(-230, -sz * 0.62, 460, sz * 1.1);
+    ctx.fillStyle = '#ff4646'; ctx.font = `900 ${sz}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('BUSTED', 0, sz * 0.35);
+    ctx.restore(); ctx.globalAlpha = 1;
+    centerText('“' + sadMsg + '”', H / 2 + 60, 22, '#e6eefc'); centerText('+5 SECONDS', H / 2 + 92, 18, '#9fd0ff');
+  }
   const px = 22, pw = 266, py = 98, total = LAPS * L;
   ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(px, py, pw, 3);
   for (const r of rivals) { ctx.fillStyle = r.color; ctx.fillRect(px + pw * clamp(r.s / total, 0, 1) - 2, py - 3, 4, 9); }
@@ -1589,16 +1672,20 @@ function drawHud() {
   if (pl.draftT > 0.5 && pl.down <= 0 && state === 'race') centerText('SLIPSTREAM', H - 70, 16, '#9fdcff');
   if (pl.down > 0) centerText(pl.down > 1 ? 'CRASHED!' : 'GETTING BACK ON…', H / 2 + 60, 30, '#ffb08a');
   if (state === 'countdown') centerText(LV.label + '  ·  ' + (COND.tod.toUpperCase()) + (COND.rain ? '  ·  RAIN, WET ROAD' : '  ·  DRY'), H / 2 + 40, 20, '#dfe8f5');
-  messages.forEach((m, k) => { ctx.globalAlpha = Math.min(1, m.t * 2); centerText(m.text, 160 + k * 44, 32, m.color); });
+  if (state !== 'finished' && !(player.bust > 0)) messages.forEach((m, k) => { ctx.globalAlpha = Math.min(1, m.t * 2); centerText(m.text, 160 + k * 44, 32, m.color); });
   ctx.globalAlpha = 1;
   if (state === 'countdown') { const n = Math.ceil(countdown - 0.5); centerText(n > 0 ? String(n) : 'GO!', H / 2 - 40, 110, n > 0 ? '#ffd84f' : '#7f7'); }
   if (state === 'finished' || state === 'wrecked') {
-    ctx.fillStyle = 'rgba(5,8,15,0.55)'; ctx.fillRect(0, 0, W, H);
+    if (sadT >= 0) { ctx.fillStyle = 'rgba(40,50,70,' + clamp(sadT / 3, 0, 1) * 0.35 + ')'; ctx.fillRect(0, 0, W, H); }   // colour drains away
+    ctx.fillStyle = 'rgba(5,8,15,' + (winT >= 0 ? clamp((winT - 4) / 4, 0, 1) * 0.45 + 0.1 : 0.55) + ')'; ctx.fillRect(0, 0, W, H);
     if (state === 'finished') {
-      centerText(finishPlace === 1 ? 'CHAMPION OF THE ROAD' : 'FINISHED  P' + finishPlace, 190, 48, finishPlace === 1 ? '#ffd84f' : '#9fd8ff');
+      centerText(finishPlace === 1 ? 'CHAMPION OF THE ROAD' : 'FINISHED  P' + finishPlace, 190, 48, finishPlace === 1 ? '#ffd84f' : finishPlace <= 3 ? '#9fd8ff' : '#8c97a6');
       centerText('TIME ' + fmt(raceTime) + '    KNOCKOUTS ' + kos + (bestLapRun ? '    BEST LAP ' + fmt(bestLapRun) : ''), 250, 22, '#fff');
       centerText(recordMsg, 288, 22, recordMsg.startsWith('NEW') ? '#7f7' : '#cfe');
+      if (finishPlace > 3) centerText(sadMsg, 140, 26, '#9aa6b6');
+      if (finishPlace <= 3) centerText(['🏆  GOLD', '🥈  SILVER', '🥉  BRONZE'][finishPlace - 1], 140, 30 + (finishPlace === 1 ? Math.sin(time * 6) * 3 : 0), ['#ffd84f', '#dfe6ee', '#e0a46a'][finishPlace - 1]);
     } else { centerText('WRECKED', 190, 64, '#ff3b3b'); centerText('You came off the bike.', 260, 20, '#fff'); }
+    drawConfetti(Math.min(0.05, hudDt));
     centerText((mp.on && !mp.host ? 'PRESS ENTER TO ASK FOR A REMATCH' : 'PRESS ENTER TO RIDE AGAIN') + '      R  WATCH REPLAY', 340, 22, '#fff');
   }
 }

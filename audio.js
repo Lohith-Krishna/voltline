@@ -109,6 +109,28 @@ const Sound = (() => {
       playing = true; step = 0; nextTime = ac.currentTime + 0.05;
       timer = setInterval(scheduler, 25);
     },
+    // victory fanfare: a rising brass-like phrase over a final chord
+    fanfare() {
+      init(); const t = ac.currentTime + 0.05;
+      const notes = [[523, 0, 0.16], [659, 0.16, 0.16], [784, 0.32, 0.16], [1047, 0.48, 0.5], [784, 0.98, 0.16], [1047, 1.14, 0.9]];
+      for (const [f, at, d] of notes) { tone(f, t + at, d, 'sawtooth', 0.12, sfxBus, 2400); tone(f * 0.5, t + at, d, 'square', 0.06, sfxBus, 1200); }
+      for (const f of [523, 659, 784]) tone(f, t + 1.14, 1.2, 'triangle', 0.08, sfxBus, 3000);
+      noise(t + 1.14, 0.8, 0.12, 6000, sfxBus);
+    },
+    // sad sting: a slow, falling minor phrase (lost race, busted, wrecked)
+    sad() {
+      init(); const t = ac.currentTime + 0.05;
+      const notes = [[392, 0, 0.45], [370, 0.45, 0.45], [349, 0.9, 0.45], [330, 1.35, 1.4]];
+      for (const [f, at, d] of notes) { tone(f, t + at, d, 'triangle', 0.13, sfxBus, 1400); tone(f / 2, t + at, d, 'sawtooth', 0.05, sfxBus, 600); }
+      tone(165, t + 1.35, 1.6, 'sine', 0.1, sfxBus, 800);
+    },
+    // firework: launch whistle, then a bang and crackle
+    firework(delay = 0) {
+      if (!ac) return; const t = ac.currentTime + delay;
+      noise(t, 0.08, 0.05, 3000, sfxBus);
+      noise(t + 0.6, 0.35, 0.25, 200, sfxBus);
+      for (let k = 0; k < 6; k++) noise(t + 0.75 + Math.random() * 0.5, 0.03, 0.08, 4000, sfxBus);
+    },
     toggleMute() {
       if (!ac) return muted;
       muted = !muted;
