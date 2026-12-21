@@ -539,6 +539,15 @@ const RIVALS = [
 const player = {}, rivals = [], traffic = [], police = [];
 let headlight = null, gear = 1, slowmo = 0, crashCam = 0, mirrorOn = true, replay = null;
 const COND = { tod: 'day', rain: false };
+// Difficulty: rival pace, how often rivals attack, how much hits hurt, how hard a bump must be to crash you,
+// steering grip, and how much rough riding it takes before the police come.
+const LEVELS = {
+  beginner:     { rival: 0.8,  attack: 0.35, dmg: 0.5,  wall: 0.6,  car: 24, grip: 1.3,  heat: 65, cop: 1.12, label: 'BEGINNER' },
+  intermediate: { rival: 0.9,  attack: 0.65, dmg: 0.75, wall: 0.47, car: 18, grip: 1.12, heat: 50, cop: 1.22, label: 'INTERMEDIATE' },
+  expert:       { rival: 1,    attack: 1,    dmg: 1,    wall: 0.35, car: 14, grip: 1,    heat: 40, cop: 1.32, label: 'EXPERT' }
+};
+let LV = LEVELS.beginner;
+function pickLevel(v) { const k = v || document.getElementById('clevel').value; LV = LEVELS[k] || LEVELS.beginner; localStorage.setItem('voltline.level', k); return k; }
 const REC = [];                         // last ~6 s of the race, for the instant replay
 let heat = 0, pursuit = false;
 let state = 'title', countdown = 3.5, raceTime = 0, kos = 0, rank = 8, finishPlace = 0, shake = 0, messages = [], sparks = [];
@@ -579,7 +588,7 @@ function resetRace() {
   REC.length = 0; replay = null; slowmo = 0; crashCam = 0;
   raceTime = 0; kos = 0; finishPlace = 0; shake = 0; messages = []; sparks = [];
   rivals.forEach((r, i) => Object.assign(r, {
-    s: 6 + i * 6, x: LANES[i % 3] + rand(-0.6, 0.6), speed: 0, base: MAX * rand(0.86, 0.97), hp: 100, down: 0, cd: rand(1, 3),
+    s: 6 + i * 6, x: LANES[i % 3] + rand(-0.6, 0.6), speed: 0, base: MAX * rand(0.86, 0.97) * LV.rival, hp: 100, down: 0, cd: rand(1, 3),
     aggr: rand(0.6, 1.4), targetX: LANES[i % 3], laneT: rand(1, 4), act: 0, actKick: false, actDir: 1, flash: 0, seed: rand(0, 9)
   }));
   traffic.forEach((c, i) => { const x = pick(LANES); Object.assign(c, { s: 120 + i * (L - 200) / traffic.length, x, tx: x, laneT: rand(4, 12), speed: MAX * rand(0.22, 0.38) }); });
@@ -616,6 +625,7 @@ function touchUi() {
   rotateEl.style.display = TOUCH && innerHeight > innerWidth ? 'flex' : 'none';
 }
 document.getElementById('mphost').onclick = () => hostRace();
+{ const saved = localStorage.getItem('voltline.level'); if (saved && LEVELS[saved]) document.getElementById('clevel').value = saved; }
 document.getElementById('mpjoin').onclick = () => joinRace();
 let playerName = (localStorage.getItem('voltline.name') || '').toUpperCase();
 nameInput.value = playerName;
@@ -634,8 +644,8 @@ addEventListener('keydown', e => {
     if (mp.on) {                       // online: the host starts every race
       if (state === 'title' || state === 'finished' || state === 'wrecked') { if (mp.host) startMp(); else mpSend({ t: 'restart' }); }
     }
-    else if (state === 'title') { readName(); pickConditions(); state = 'countdown'; }
-    else if (state === 'finished' || state === 'wrecked') { if (replay) endReplay(); resetRace(); pickConditions(); state = 'countdown'; }
+    else if (state === 'title') { readName(); pickLevel(); pickConditions(); resetRace(); state = 'countdown'; }
+    else if (state === 'finished' || state === 'wrecked') { if (replay) endReplay(); pickLevel(); resetRace(); pickConditions(); state = 'countdown'; }
   }
   if (e.code === 'KeyV') mirrorOn = !mirrorOn;
   if (e.code === 'KeyR') { if (replay) endReplay(); else startReplay(); }
@@ -718,6 +728,7 @@ function remount() {
 function hurt(amount, dir, push) {
   if (player.invul > 0) return;
   Sound.hurt();
+  amount = Math.max(1, Math.round(amount * LV.dmg));
   player.hp -= amount; player.vx += dir * (push || 3.5); shake = Math.max(shake, 0.35); player.invul = 0.35;
   burstAt(trackPos(player.s, player.x).add(V(0, 1.2, 0)), '#ff7a7a', 14);
   if (player.hp <= 0) { player.hp = 0; crash('WIPED OUT', dir); }
@@ -775,14 +786,14 @@ function beginRace(x) {
 }
 function startMp() {                               // host only
   if (!mp.on || !mp.host) return;
-  pickConditions();
-  mpSend({ t: 'start', cond: { tod: COND.tod, rain: COND.rain } });
+  pickConditions(); const lv = pickLevel();
+  mpSend({ t: 'start', cond: { tod: COND.tod, rain: COND.rain }, lv });
   beginRace(-2.3);
 }
 function onNet(m) {
   const rm = mp.remote;
   if (m.t === 'hello') rm.name = (m.name || 'FRIEND').toUpperCase().slice(0, 12);
-  else if (m.t === 'start' && !mp.host) { COND.tod = m.cond.tod; COND.rain = m.cond.rain; applyConditions(); beginRace(2.3); }
+  else if (m.t === 'start' && !mp.host) { LV = LEVELS[m.lv] || LV; COND.tod = m.cond.tod; COND.rain = m.cond.rain; applyConditions(); beginRace(2.3); }
   else if (m.t === 'restart' && mp.host) startMp();
   else if (m.t === 'p') Object.assign(rm, m.d);
   else if (m.t === 'hit') { if (player.down <= 0 && state === 'race') { hurt(m.dmg, m.dir, m.push); say((m.kick ? 'KICKED BY ' : 'HIT BY ') + rm.name, '#ff9a8a'); } }
@@ -830,7 +841,7 @@ function updatePolice(c, dt) {
     c.down -= dt; c.speed = Math.max(0, c.speed - MAX * 1.5 * dt);
     if (c.down <= 0) { c.hp = 150; c.x = clamp(c.x, -6, 6); }
   } else if (c.chasing && state === 'race') {
-    const target = g < -6 ? Math.min(MAX * 1.32, player.speed + 22) : g > 4 ? Math.max(0, player.speed - 10) : player.speed + 1;
+    const target = g < -6 ? Math.min(MAX * LV.cop, player.speed + 22) : g > 4 ? Math.max(0, player.speed - 10) : player.speed + 1;
     c.speed += clamp(target - c.speed, -MAX * 1.2 * dt, ACCEL * 1.7 * dt);
     c.targetX = player.x + (c.x > player.x ? 1.6 : -1.6);
     if (Math.abs(g) < 3.2 && Math.abs(c.x - player.x) < 2.6 && player.bust <= 0 && player.down <= 0) {
@@ -872,7 +883,7 @@ function updateRival(r, dt) {
       if (Math.abs(g) < 4 && Math.abs(side) < 2.7 && Math.abs(side) > 0.35) {
         r.cd -= dt;
         if (r.cd <= 0) {
-          r.cd = rand(1.0, 2.6) / r.aggr; r.act = 0.25; r.actDir = side > 0 ? -1 : 1; r.actKick = Math.random() < 0.4;
+          r.cd = rand(1.0, 2.6) / (r.aggr * LV.attack); r.act = 0.25; r.actDir = side > 0 ? -1 : 1; r.actKick = Math.random() < 0.4;
           if (r.actKick) hurt(Math.round(rand(5, 9)), r.actDir, 6); else hurt(Math.round(rand(7, 12)), r.actDir);
         }
       }
@@ -933,7 +944,7 @@ function update(dt) {
   if (pl.down > 0) { pl.down -= dt; if (pl.down <= 0) remount(); }
   const ctl = racing && pl.bust <= 0 && pl.down <= 0;
   const offroad = Math.abs(pl.x) > ROAD + 0.9, wet = COND.rain;
-  const grip = (offroad ? 0.55 : 1) * (wet ? 0.72 : 1);
+  const grip = (offroad ? 0.55 : 1) * (wet ? 0.72 : 1) * LV.grip;
   const steer = ctl ? (key.right() ? 1 : 0) - (key.left() ? 1 : 0) : 0;
   pl.vx += (steer * 7.5 * Math.min(1, sp * 1.4 + 0.15) - pl.vx) * Math.min(1, 6 * dt * grip);
   if (pl.down > 0) pl.vx = pl.crashDir * Math.max(0, pl.speed) * 0.12;
@@ -964,7 +975,7 @@ function update(dt) {
     const b = Math.floor(wrapS(pl.s) / 10);
     for (const bb of [b - 1, b, b + 1]) for (const c of colliders.get(((bb % Math.ceil(L / 10)) + Math.ceil(L / 10)) % Math.ceil(L / 10)) || []) {
       if (Math.abs(gapOf(c.s, pl.s)) < 1.4 && Math.abs(c.x - pl.x) < c.r + 0.45) {
-        const fast = pl.speed > MAX * 0.35, side = -Math.sign(pl.x);
+        const fast = pl.speed > MAX * LV.wall, side = -Math.sign(pl.x);
         pl.x = Math.sign(pl.x) * (ROAD - 0.5); pl.vx = 0;
         hurt(15, side); if (fast) crash(c.msg, side); else { pl.speed = MAX * 0.1; say(c.msg, '#f84'); Sound.crash(); }
       }
@@ -976,7 +987,7 @@ function update(dt) {
   for (const c of traffic) {
     const g = gapOf(c.s, pl.s);
     if (pl.down <= 0 && Math.abs(g) < 2.7 && Math.abs(c.x - pl.x) < 1.35 && pl.speed > c.speed) {
-      const hard = pl.speed - c.speed > 14, dir = pl.x >= c.x ? 1 : -1;
+      const hard = pl.speed - c.speed > LV.car, dir = pl.x >= c.x ? 1 : -1;
       pl.x = c.x + dir * 1.5; hurt(20, dir); heat = Math.min(100, heat + 20);
       if (hard) crash('HIT A CAR!', dir); else { pl.speed = c.speed * 0.5; say('TRAFFIC!', '#fb4'); shake = 0.6; Sound.crash(); }
     }
@@ -997,7 +1008,7 @@ function update(dt) {
 
   // heat and police pursuit
   heat = Math.max(0, heat - (pursuit ? 1.5 : 4) * dt);
-  if (racing && !pursuit && heat >= 40 && pl.bust <= 0) {
+  if (racing && !pursuit && heat >= LV.heat && pl.bust <= 0) {
     const near = police.filter(c => c.down <= 0 && Math.abs(gapOf(c.s, pl.s)) < 400);
     if (near.length) { pursuit = true; near.forEach(c => { c.chasing = true; }); say('POLICE PURSUIT!', '#4aa8ff'); Sound.siren(true); }
   }
@@ -1311,7 +1322,7 @@ function drawHud() {
   ctx.fillText('LAP ' + lap + '/' + LAPS + '   ' + fmt(raceTime) + '   KO ' + kos, 22, 80);
   bar(W - 240, 30, 216, 12, pl.hp / 100, pl.hp > 35 ? '#6fdc4a' : '#ff3b3b', 'HEALTH');
   bar(W - 240, 64, 216, 12, pl.nitro / 100, '#4aa8ff', 'NITRO');
-  bar(W - 240, 98, 216, 12, heat / 100, heat >= 40 ? '#ff4040' : '#ff9a40', pursuit ? 'HEAT  ·  POLICE CHASING' : 'HEAT');
+  bar(W - 240, 98, 216, 12, heat / 100, heat >= LV.heat ? '#ff4040' : '#ff9a40', pursuit ? 'HEAT  ·  POLICE CHASING' : 'HEAT');
   if (pursuit && Math.floor(performance.now() / 300) % 2) {
     const d = Math.min(...police.filter(c => c.chasing).map(c => Math.abs(gapOf(c.s, pl.s))));
     centerText('POLICE PURSUIT  ·  ' + Math.round(d) + ' m', mirrorOn ? 100 : 40, 22, '#6fb6ff');
@@ -1357,7 +1368,7 @@ function drawHud() {
     const x = (W - MIRROR.w) / 2; ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 6; ctx.beginPath(); ctx.roundRect(x, MIRROR.y, MIRROR.w, MIRROR.h, 10); ctx.stroke();
   }
   if (pl.down > 0) centerText(pl.down > 1 ? 'CRASHED!' : 'GETTING BACK ON…', H / 2 + 60, 30, '#ffb08a');
-  if (state === 'countdown') centerText((COND.tod.toUpperCase()) + (COND.rain ? '  ·  RAIN, WET ROAD' : '  ·  DRY'), H / 2 + 40, 20, '#dfe8f5');
+  if (state === 'countdown') centerText(LV.label + '  ·  ' + (COND.tod.toUpperCase()) + (COND.rain ? '  ·  RAIN, WET ROAD' : '  ·  DRY'), H / 2 + 40, 20, '#dfe8f5');
   messages.forEach((m, k) => { ctx.globalAlpha = Math.min(1, m.t * 2); centerText(m.text, 160 + k * 44, 32, m.color); });
   ctx.globalAlpha = 1;
   if (state === 'countdown') { const n = Math.ceil(countdown - 0.5); centerText(n > 0 ? String(n) : 'GO!', H / 2 - 40, 110, n > 0 ? '#ffd84f' : '#7f7'); }
