@@ -872,7 +872,7 @@ function say(text, color) { messages.push({ text, color: color || '#fff', t: 1.8
 const gapOf = (a, b) => { let d = wrapS(a) - wrapS(b); if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; };
 
 // ---------------------------------------------------------------- input
-const nameBox = document.getElementById('namebox'), nameInput = document.getElementById('pname');
+const nameBox = document.getElementById('menu'), nameInput = document.getElementById('pname');
 // ---- touch controls (phones and tablets)
 const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 const touchEl = document.getElementById('touch'), tStart = document.getElementById('tstart'), rotateEl = document.getElementById('rotate');
@@ -888,7 +888,7 @@ for (const b of touchEl.querySelectorAll('button')) {
 function touchUi() {
   const playing = state === 'race' || state === 'countdown';
   touchEl.style.display = TOUCH && playing ? 'block' : 'none';
-  const showStart = state === 'title' || state === 'finished' || state === 'wrecked';
+  const showStart = state === 'finished' || state === 'wrecked';
   tStart.style.display = showStart && !(mp.on && !mp.host && state === 'title') ? 'block' : 'none';
   tStart.textContent = state === 'title' ? (mp.on ? 'START RACE ▶' : 'START ▶') : mp.on && !mp.host ? 'ASK FOR REMATCH ▶' : 'RIDE AGAIN ▶';
   tStart.classList.toggle('low', state !== 'title'); tStart.classList.toggle('side', state === 'title' && TOUCH);
@@ -904,7 +904,75 @@ function readName() {
   localStorage.setItem('voltline.name', playerName === 'YOU' ? '' : playerName);
   nameInput.blur();
 }
+// ---------------------------------------------------------------- main menu
+const menuEl = document.getElementById('menu');
+let menuPage = 'main';
+function showPage(p) {
+  menuPage = p;
+  for (const el of menuEl.querySelectorAll('.page')) el.classList.toggle('on', el.dataset.p === p);
+  document.getElementById('riderchip').style.display = p === 'rider' ? 'none' : '';
+  document.getElementById('ridername').textContent = playerName || '—';
+  if (p === 'records') fillRecords();
+  if (p === 'help') fillHelp();
+  if (p === 'main') fillSummary();
+  const first = menuEl.querySelector('.page.on ' + (p === 'rider' ? 'input' : '.big'));
+  if (first && !TOUCH) setTimeout(() => first.focus(), 30);
+}
+function startQuickRace() {
+  Sound.start(); if (mp.on) return;
+  pickLevel(); pickConditions(); resetRace(); state = 'countdown';
+}
+menuEl.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  Sound.start(); Sound.click && Sound.click();
+  const go = b.dataset.go;
+  if (go === 'race') startQuickRace();
+  else if (go) showPage(go);
+});
+document.getElementById('riderchip').onclick = () => showPage('rider');
+document.getElementById('saverider').onclick = () => { readName(); showPage('main'); };
+// segmented pickers drive the hidden selects
+for (const seg of menuEl.querySelectorAll('.seg[data-for]')) {
+  const sel = document.getElementById(seg.dataset.for);
+  for (const o of sel.options) { const b = document.createElement('button'); b.textContent = o.text; b.dataset.v = o.value; seg.appendChild(b); }
+  const mark = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.v === sel.value));
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sel.value = b.dataset.v;
+    if (sel.id === 'clevel') pickLevel(); else localStorage.setItem('voltline.' + sel.id, sel.value); mark(); });
+  const saved = localStorage.getItem('voltline.' + sel.id); if (saved && sel.id !== 'clevel' && [...sel.options].some(o => o.value === saved)) sel.value = saved;
+  mark();
+}
+{ const seg = document.getElementById('musicseg'), mark = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', (b.dataset.v === 'off') === !!Sound.isMuted?.()));
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if ((b.dataset.v === 'off') !== !!Sound.isMuted?.()) Sound.toggleMute(); mark(); }); mark(); }
+function fillSummary() {
+  const v = id => document.getElementById(id).selectedOptions[0].text.toUpperCase();
+  document.getElementById('summary').textContent = v('clevel') + '  ·  ' + v('ctime') + '  ·  ' + v('cweather') + '  ·  ' + LAPS + ' LAPS';
+}
+function fillRecords() {
+  const rows = ['<tr><th>LEVEL</th><th>BEST LAP</th><th>BEST RACE</th></tr>'];
+  for (const k in LEVELS) {
+    const lab = LEVELS[k].label, bl = +localStorage.getItem('voltline.bestlap.' + lab) || 0, br = +localStorage.getItem('voltline.bestrace.' + lab) || 0;
+    rows.push(`<tr><td>${lab}</td><td>${bl ? fmt(bl) : '—'}</td><td>${br ? fmt(br) : '—'}</td></tr>`);
+  }
+  document.getElementById('rectable').innerHTML = rows.join('');
+}
+function fillHelp() {
+  document.getElementById('helptext').innerHTML = TOUCH ?
+    '<b>GAS</b> and <b>BRAKE</b> on the right, <b>◀ ▶</b> steer on the left.<br><b>Club</b> and <b>kick</b> buttons hit riders beside you. <b>NITRO</b> for a burst of speed.<br>Ride right behind a rider to <b>slipstream</b>. Grab blue cans for nitro.<br>Ride rough and the <b>police</b> will chase you. Get caught and you are busted.<br>' + LAPS + ' laps against 7 riders. Finish on top for the trophy.'
+  : '<b>↑ / W</b> throttle &nbsp; <b>↓ / S</b> brake &nbsp; <b>← → / A D</b> steer<br><b>J / K</b> club left / right &nbsp; <b>Q / E</b> kick left / right<br><b>SPACE or SHIFT</b> (with throttle) nitro<br><b>M</b> music &nbsp; <b>V</b> mirror &nbsp; <b>R</b> instant replay<br>Ride right behind a rider to <b>slipstream</b>. Grab blue cans for nitro.<br>Ride rough and the <b>police</b> will chase you. Get caught and you are busted.<br>' + LAPS + ' laps against 7 riders. Finish on top for the trophy.';
+}
+showPage(playerName ? 'main' : 'rider');
 addEventListener('keydown', e => {
+  if (state === 'title' && menuEl.contains(e.target)) {          // menu: buttons and fields handle their own keys
+    if (e.code === 'Enter' && e.target === nameInput) { e.preventDefault(); readName(); showPage('main'); }
+    else if (e.code === 'Enter' && e.target === mpCodeEl) joinRace();
+    else if (e.code === 'Escape' && menuPage !== 'main') showPage('main');
+    else if (['ArrowDown', 'ArrowUp'].includes(e.code)) {
+      const bs = [...menuEl.querySelectorAll('.page.on .big')], k = bs.indexOf(e.target);
+      if (bs.length) { e.preventDefault(); bs[(k + (e.code === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); }
+    }
+    return;
+  }
+  if (state === 'title' && e.code === 'Escape' && menuPage !== 'main') { showPage('main'); return; }
   if ((e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'BUTTON') && e.code !== 'Enter') return;   // typing doesn't drive the bike
   if (e.code === 'Enter' && e.target === mpCodeEl) { joinRace(); return; }
   keys[e.code] = true;
@@ -914,7 +982,7 @@ addEventListener('keydown', e => {
     if (mp.on) {                       // online: the host starts every race
       if (state === 'title' || state === 'finished' || state === 'wrecked') { if (mp.host) startMp(); else mpSend({ t: 'restart' }); }
     }
-    else if (state === 'title') { readName(); pickLevel(); pickConditions(); resetRace(); state = 'countdown'; }
+    else if (state === 'title') { if (menuPage === 'main') startQuickRace(); }
     else if (state === 'finished' || state === 'wrecked') { if (replay) endReplay(); pickLevel(); resetRace(); pickConditions(); state = 'countdown'; }
   }
   if (e.code === 'KeyV') mirrorOn = !mirrorOn;
@@ -1595,8 +1663,8 @@ function drawHud() {
     return;
   }
   if (state === 'title') {
-    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(5,8,15,0.75)'); g.addColorStop(1, 'rgba(5,8,15,0.35)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+    return;
     centerText('VOLTLINE', 130, 84, '#ff6a3c');
     centerText('MOTO BRAWL', 192, 24, '#ffd9a0');
     ctx.font = '16px sans-serif'; ctx.fillStyle = '#e8ecf2'; ctx.textAlign = 'center';
@@ -1763,7 +1831,7 @@ function frame(now) {
   }
   drawHud();
   const showBox = state === 'title';
-  if ((nameBox.style.display === 'block') !== showBox) { nameBox.style.display = showBox ? 'block' : 'none'; if (showBox && !TOUCH) nameInput.focus(); }
+  if ((nameBox.style.display === 'flex') !== showBox) { nameBox.style.display = showBox ? 'flex' : 'none'; if (showBox) showPage(menuPage); }
   touchUi();
   requestAnimationFrame(frame);
 }

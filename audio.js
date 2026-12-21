@@ -131,6 +131,8 @@ const Sound = (() => {
       noise(t + 0.6, 0.35, 0.25, 200, sfxBus);
       for (let k = 0; k < 6; k++) noise(t + 0.75 + Math.random() * 0.5, 0.03, 0.08, 4000, sfxBus);
     },
+    isMuted() { return muted; },
+    click() { if (!ac) return; tone(880, ac.currentTime, 0.05, 'square', 0.05, sfxBus, 3000); },
     toggleMute() {
       if (!ac) return muted;
       muted = !muted;

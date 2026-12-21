@@ -33,6 +33,36 @@
   #touch .cl { left: calc(84px + env(safe-area-inset-left)); bottom: calc(128px + env(safe-area-inset-bottom)); }
   #touch .cr { right: calc(116px + env(safe-area-inset-right)); bottom: calc(102px + env(safe-area-inset-bottom)); }
   #touch .kr { right: calc(124px + env(safe-area-inset-right)); bottom: calc(168px + env(safe-area-inset-bottom)); }
+  #menu { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    color: #e8ecf2; font-family: sans-serif; background: linear-gradient(90deg, rgba(5,8,15,0.88) 0%, rgba(5,8,15,0.55) 45%, rgba(5,8,15,0) 75%);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); align-items: flex-start; padding-left: max(6vw, env(safe-area-inset-left)); }
+  #menu .brand .t1 { font: 900 clamp(40px, 9vh, 84px) sans-serif; color: #ff6a3c; letter-spacing: 4px; line-height: 1; text-shadow: 0 4px 18px rgba(0,0,0,0.5); }
+  #menu .brand .t2 { font: bold clamp(14px, 3vh, 24px) sans-serif; color: #ffd9a0; letter-spacing: 8px; margin: 2px 0 2vh 4px; }
+  #menu .rider { position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); background: rgba(10,14,22,0.75);
+    color: #ffd84f; border: 1px solid #ffd84f; border-radius: 20px; padding: 7px 16px; font: bold 14px sans-serif; cursor: pointer; }
+  #menu .page { display: none; flex-direction: column; gap: 1.1vh; min-width: min(360px, 80vw); }
+  #menu .page.on { display: flex; }
+  #menu .big { font: bold clamp(14px, 2.6vh, 20px) sans-serif; letter-spacing: 2px; text-align: left; color: #fff; background: rgba(20,26,38,0.8);
+    border: 1px solid rgba(255,255,255,0.15); border-left: 4px solid #ff6a3c; border-radius: 6px; padding: 1.4vh 18px; cursor: pointer; transition: transform .12s, background .12s; }
+  #menu .big:hover, #menu .big:focus { background: rgba(255,106,60,0.9); outline: none; transform: translateX(6px); }
+  #menu .big.go { background: #ffd84f; color: #111; border-left-color: #fff; }
+  #menu .big.go:hover, #menu .big.go:focus { background: #ffe680; }
+  #menu h2 { margin: 0 0 4px; font-size: clamp(18px, 3.4vh, 28px); letter-spacing: 3px; color: #ffd84f; }
+  #menu p { margin: 0 0 6px; max-width: 420px; font-size: 14px; color: #c9d2de; } #menu p.small { font-size: 12px; color: #8a96a8; }
+  #menu input { padding: 10px 14px; font: bold 20px sans-serif; letter-spacing: 2px; text-transform: uppercase; color: #fff; background: rgba(10,14,22,0.85);
+    border: 2px solid #ffd84f; border-radius: 6px; outline: none; }
+  #menu .row { display: flex; align-items: center; gap: 12px; font: bold 13px sans-serif; letter-spacing: 2px; }
+  #menu .row > span { width: 86px; color: #9fb0c4; }
+  #menu .seg { display: flex; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; overflow: hidden; }
+  #menu .seg button { font: bold 13px sans-serif; color: #dfe6ee; background: rgba(20,26,38,0.85); border: 0; border-right: 1px solid rgba(255,255,255,0.12); padding: 8px 12px; cursor: pointer; }
+  #menu .seg button.sel { background: #ff6a3c; color: #fff; }
+  #menu .join { display: flex; gap: 8px; } #menu .join input { width: 110px; text-align: center; }
+  #menu #mpstatus { font-size: 14px; color: #ffd84f; min-height: 18px; }
+  #menu .summary { margin-top: 1vh; font-size: 12px; letter-spacing: 1px; color: #9fb0c4; }
+  #menu table { border-collapse: collapse; font-size: 15px; } #menu td, #menu th { padding: 6px 14px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.1); }
+  #menu th { color: #9fb0c4; font-size: 12px; letter-spacing: 2px; }
+  #menu #helptext { font-size: 14px; line-height: 1.7; color: #dfe6ee; max-width: 520px; } #menu #helptext b { color: #ffd84f; }
+  @media (max-height: 460px) { #menu .page { gap: 5px; } #menu .big { padding: 6px 14px; } #menu .brand .t2 { margin-bottom: 4px; } #menu #helptext { font-size: 12px; line-height: 1.45; } }
   #tstart { position: fixed; left: 50%; top: 66%; transform: translateX(-50%); display: none; font: bold 20px sans-serif; letter-spacing: 2px;
     color: #111; background: #ffd84f; border: 0; border-radius: 10px; padding: 12px 30px; cursor: pointer; }
   #tstart.low { top: 72%; }
@@ -65,15 +95,62 @@
 </div>
 <button id="tstart">START ▶</button>
 <div id="rotate">Turn your phone sideways to ride 🏍️</div>
-<div id="namebox">YOUR RIDER NAME<input id="pname" maxlength="12" placeholder="TYPE YOUR NAME" autocomplete="off">
-  <div class="cond">LEVEL <select id="clevel"><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="expert">Expert</option></select>
-  &nbsp; TIME <select id="ctime"><option value="random">Random</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select>
-  &nbsp; WEATHER <select id="cweather"><option value="random">Random</option><option value="dry">Dry</option><option value="rain">Rain</option></select></div>
-  <div class="mp">PLAY WITH A FRIEND ONLINE (each on your own device)<br>
-    <button id="mphost">HOST A RACE</button> &nbsp;or&nbsp; <input id="mpcode" maxlength="5" placeholder="CODE"> <button id="mpjoin">JOIN</button>
-    <div id="mpstatus"></div></div></div>
+<div id="menu">
+  <div class="brand"><div class="t1">VOLTLINE</div><div class="t2">MOTO BRAWL</div></div>
+  <button class="rider" id="riderchip">RIDER: <b id="ridername">—</b> ✎</button>
+
+  <div class="page" data-p="main">
+    <button class="big go" data-go="race">▶&nbsp; QUICK RACE</button>
+    <button class="big" data-go="friend">👥&nbsp; RACE A FRIEND</button>
+    <button class="big" data-go="settings">⚙&nbsp; RACE SETTINGS</button>
+    <button class="big" data-go="records">🏆&nbsp; RECORDS</button>
+    <button class="big" data-go="help">🎮&nbsp; HOW TO PLAY</button>
+    <div class="summary" id="summary"></div>
+  </div>
+
+  <div class="page" data-p="rider">
+    <h2>YOUR RIDER</h2>
+    <p>This name shows over your bike and in the standings.</p>
+    <input id="pname" maxlength="12" placeholder="TYPE YOUR NAME" autocomplete="off">
+    <button class="big go" id="saverider">SAVE &amp; CONTINUE</button>
+  </div>
+
+  <div class="page" data-p="settings">
+    <h2>RACE SETTINGS</h2>
+    <div class="row"><span>LEVEL</span><div class="seg" data-for="clevel"></div></div>
+    <div class="row"><span>TIME</span><div class="seg" data-for="ctime"></div></div>
+    <div class="row"><span>WEATHER</span><div class="seg" data-for="cweather"></div></div>
+    <div class="row"><span>MUSIC</span><div class="seg" id="musicseg"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+    <select id="clevel" hidden><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="expert">Expert</option></select>
+    <select id="ctime" hidden><option value="random">Random</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select>
+    <select id="cweather" hidden><option value="random">Random</option><option value="dry">Dry</option><option value="rain">Rain</option></select>
+    <button class="big" data-go="main">◀&nbsp; BACK</button>
+  </div>
+
+  <div class="page" data-p="friend">
+    <h2>RACE A FRIEND</h2>
+    <p>Each of you opens the game on your own device. One hosts, the other types the code.</p>
+    <button class="big go" id="mphost">HOST A RACE</button>
+    <div class="join"><input id="mpcode" maxlength="5" placeholder="CODE"><button class="big" id="mpjoin">JOIN</button></div>
+    <div id="mpstatus"></div>
+    <button class="big" data-go="main">◀&nbsp; BACK</button>
+  </div>
+
+  <div class="page" data-p="records">
+    <h2>RECORDS</h2>
+    <table id="rectable"></table>
+    <p class="small">Saved on this device.</p>
+    <button class="big" data-go="main">◀&nbsp; BACK</button>
+  </div>
+
+  <div class="page" data-p="help">
+    <h2>HOW TO PLAY</h2>
+    <div id="helptext"></div>
+    <button class="big" data-go="main">◀&nbsp; BACK</button>
+  </div>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="audio.js?v=24"></script>
-<script type="module" src="main.js?v=24"></script>
+<script src="audio.js?v=25"></script>
+<script type="module" src="main.js?v=25"></script>
 </body>
 </html>
