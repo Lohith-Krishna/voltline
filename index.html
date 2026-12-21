@@ -27,6 +27,7 @@
   #touch .right { left: calc(124px + env(safe-area-inset-left)); }
   #touch .gas { width: 100px; height: 100px; right: calc(18px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); background: rgba(40,150,60,0.45); }
   #touch .brake { width: 72px; height: 72px; right: calc(130px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); background: rgba(170,40,40,0.45); }
+  #touch .song { width: 40px; height: 40px; left: calc(50% - 20px); top: calc(96px + env(safe-area-inset-top)); font-size: 18px; }
   #touch .nitro { width: 72px; height: 72px; right: calc(32px + env(safe-area-inset-right)); bottom: calc(132px + env(safe-area-inset-bottom)); background: rgba(40,110,220,0.5); }
   #touch .atk { width: 58px; height: 58px; font-size: 11px; }
   #touch .kl { left: calc(18px + env(safe-area-inset-left)); bottom: calc(128px + env(safe-area-inset-bottom)); }
@@ -92,6 +93,7 @@
   <button class="atk kl" data-a="-1,1">KICK<br>◀</button><button class="atk cl" data-a="-1,0">CLUB<br>◀</button>
   <button class="atk cr" data-a="1,0">CLUB<br>▶</button><button class="atk kr" data-a="1,1">KICK<br>▶</button>
   <button class="nitro" data-k="Space">NITRO</button><button class="brake" data-k="ArrowDown">BRAKE</button><button class="gas" data-k="ArrowUp">GAS</button>
+  <button class="song" data-k="KeyN">♪</button>
 </div>
 <button id="tstart">START ▶</button>
 <div id="rotate">Turn your phone sideways to ride 🏍️</div>
@@ -150,7 +152,7 @@
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="audio.js?v=35"></script>
-<script type="module" src="main.js?v=35"></script>
+<script src="audio.js?v=37"></script>
+<script type="module" src="main.js?v=37"></script>
 </body>
 </html>

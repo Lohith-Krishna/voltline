@@ -947,7 +947,9 @@ function setupActors() {
     traffic.push({ obj: buildCar(pick(['#b03a2e', '#1f4e79', '#d4ac0d', '#e5e7e9', '#1c2833', '#196f3d', '#7d3c98']), van), van });
   }
 }
+let songMsg = '';
 function resetRace() {
+  songMsg = '♪  ' + Sound.nextSong(true);
   Object.assign(player, { s: 0, x: 0, vx: 0, speed: 0, hp: 100, nitro: 40, lean: 0, invul: 0, cd: 0, act: null, boosting: false,
     down: 0, crashDir: 1, crashSpeed: 0, wheelie: 0, wheelieT: 0, wheelieDone: false });
   REC.length = 0; replay = null; slowmo = 0; crashCam = 0; lapStart = 0; lastLap = 0; bestLapRun = 0; recordMsg = ''; winT = -1; sadT = -1; confetti.length = 0; for (const f of FW.list) f.life = 0;
@@ -976,6 +978,7 @@ tStart.onclick = () => { readName(); pressEnter(); };
 for (const b of touchEl.querySelectorAll('button')) {
   const k = b.dataset.k, a = b.dataset.a;
   const down = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) {} b.classList.add('on');
+    if (k === 'KeyN') { say('♪  ' + Sound.nextSong(false), '#ffd9a0'); return; }
     if (k) keys[k] = true; else { const [dir, kick] = a.split(','); attack(+dir, kick === '1'); } };
   const up = e => { e.preventDefault(); b.classList.remove('on'); if (k) keys[k] = false; };
   b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
@@ -1053,7 +1056,7 @@ function fillRecords() {
 function fillHelp() {
   document.getElementById('helptext').innerHTML = TOUCH ?
     '<b>GAS</b> and <b>BRAKE</b> on the right, <b>◀ ▶</b> steer on the left.<br><b>Club</b> and <b>kick</b> buttons hit riders beside you. <b>NITRO</b> for a burst of speed.<br>Ride right behind a rider to <b>slipstream</b>. Grab blue cans for nitro.<br>Ride rough and the <b>police</b> will chase you. Get caught and you are busted.<br>' + LAPS + ' laps against 7 riders. Finish on top for the trophy.'
-  : '<b>↑ / W</b> throttle &nbsp; <b>↓ / S</b> brake &nbsp; <b>← → / A D</b> steer<br><b>J / K</b> club left / right &nbsp; <b>Q / E</b> kick left / right<br><b>SPACE or SHIFT</b> (with throttle) nitro<br><b>M</b> music &nbsp; <b>V</b> mirror &nbsp; <b>R</b> instant replay<br>Ride right behind a rider to <b>slipstream</b>. Grab blue cans for nitro.<br>Ride rough and the <b>police</b> will chase you. Get caught and you are busted.<br>' + LAPS + ' laps against 7 riders. Finish on top for the trophy.';
+  : '<b>↑ / W</b> throttle &nbsp; <b>↓ / S</b> brake &nbsp; <b>← → / A D</b> steer<br><b>J / K</b> club left / right &nbsp; <b>Q / E</b> kick left / right<br><b>SPACE or SHIFT</b> (with throttle) nitro<br><b>M</b> music on/off &nbsp; <b>N</b> next song &nbsp; <b>V</b> mirror &nbsp; <b>R</b> instant replay<br>Ride right behind a rider to <b>slipstream</b>. Grab blue cans for nitro.<br>Ride rough and the <b>police</b> will chase you. Get caught and you are busted.<br>' + LAPS + ' laps against 7 riders. Finish on top for the trophy.';
 }
 showPage(playerName ? 'main' : 'rider');
 addEventListener('keydown', e => {
@@ -1082,6 +1085,7 @@ addEventListener('keydown', e => {
   }
   if (e.code === 'KeyV') mirrorOn = !mirrorOn;
   if (e.code === 'KeyR') { if (replay) endReplay(); else startReplay(); }
+  if (e.code === 'KeyN') say('♪  ' + Sound.nextSong(false), '#ffd9a0');
   if (e.code === 'KeyM') say(Sound.toggleMute() ? 'MUSIC OFF' : 'MUSIC ON', '#ccf');
   if (e.code === 'KeyJ' || e.code === 'KeyZ') attack(-1, false);
   if (e.code === 'KeyK' || e.code === 'KeyX') attack(1, false);
@@ -1889,6 +1893,7 @@ function drawHud() {
   }
   if (pl.draftT > 0.5 && pl.down <= 0 && state === 'race') centerText('SLIPSTREAM', H - 70, 16, '#9fdcff');
   if (pl.down > 0) centerText(pl.down > 1 ? 'CRASHED!' : 'GETTING BACK ON…', H / 2 + 60, 30, '#ffb08a');
+  if (state === 'countdown' && songMsg) centerText(songMsg, H / 2 + 72, 16, '#ffd9a0');
   if (state === 'countdown') centerText(LV.label + '  ·  ' + (COND.tod.toUpperCase()) + (COND.rain ? '  ·  RAIN, WET ROAD' : '  ·  DRY'), H / 2 + 40, 20, '#dfe8f5');
   if (state !== 'finished' && !(player.bust > 0)) messages.forEach((m, k) => { ctx.globalAlpha = Math.min(1, m.t * 2); centerText(m.text, 160 + k * 44, 32, m.color); });
   ctx.globalAlpha = 1;

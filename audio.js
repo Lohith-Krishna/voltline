@@ -1,14 +1,19 @@
-// VOLTLINE audio: an original synthwave loop plus sound effects, all made live with Web Audio.
+// VOLTLINE audio: five original music tracks plus sound effects, all made live with Web Audio.
 const Sound = (() => {
   let ac = null, master, musicBus, sfxBus, engineOsc, engineGain, engineFilter;
   let muted = false, playing = false, step = 0, nextTime = 0, timer = null;
   let sirenO = null, sirenL = null, sirenG = null;
   let throb, throbOsc, engineOsc2, windG, scrG, rainG, lastGear = 1, hornT = 0;
-  const BPM = 124, STEP_LEN = 60 / BPM / 4; // 16th notes
-
-  // A minor -> F -> C -> G, one bar each
-  const CHORDS = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];
-  const BASS = [45, 41, 36, 43];
+  // five original tracks, each with its own tempo, chords and style. A new one plays each race.
+  const SONGS = [
+    { name: 'NEON HIGHWAY', style: 'synth', bpm: 124, chords: [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]], bass: [45, 41, 36, 43] },
+    { name: 'REDLINE RIOT', style: 'rock', bpm: 150, chords: [[52, 59, 64], [48, 55, 60], [50, 57, 62], [47, 54, 59]], bass: [40, 36, 38, 35] },
+    { name: 'COASTAL CRUISE', style: 'chill', bpm: 108, chords: [[62, 65, 69, 72], [58, 62, 65, 69], [60, 64, 67, 70], [57, 60, 64, 67]], bass: [38, 34, 36, 33] },
+    { name: 'MIDNIGHT RUN', style: 'dark', bpm: 132, chords: [[56, 59, 63], [56, 59, 63], [52, 56, 59], [54, 58, 61]], bass: [44, 44, 40, 42] },
+    { name: 'TURBO BREAK', style: 'dnb', bpm: 172, chords: [[61, 64, 68], [57, 61, 64], [59, 63, 66], [56, 59, 63]], bass: [37, 33, 35, 32] }
+  ];
+  let song = SONGS[0], STEP_LEN = 60 / song.bpm / 4, CHORDS = song.chords, BASS = song.bass;
+  function useSong(k) { song = SONGS[k]; STEP_LEN = 60 / song.bpm / 4; CHORDS = song.chords; BASS = song.bass; step = 0; if (ac) nextTime = ac.currentTime + 0.08; }
   const hz = n => 440 * Math.pow(2, (n - 69) / 12);
 
   function init() {
@@ -76,9 +81,49 @@ const Sound = (() => {
     o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + 0.35);
   }
 
+  function snare(t, v = 0.35) { noise(t, 0.18, v, 1500); tone(190, t, 0.08, 'triangle', v * 0.5); }
+  function hat(t, v = 0.12, open) { noise(t, open ? 0.14 : 0.04, v, 7000); }
   function playStep(s, t) {
-    const bar = Math.floor(s / 16) % 4, i = s % 16;
-    const chord = CHORDS[bar];
+    const bar = Math.floor(s / 16) % 4, i = s % 16, chord = CHORDS[bar], phrase = Math.floor(s / 64) % 2;
+    if (song.style === 'rock') {                     // pounding drums, distorted power chords, galloping bass
+      if (i === 0 || i === 8 || i === 10) kick(t);
+      if (i === 4 || i === 12) snare(t, 0.45);
+      if (i % 2 === 0) hat(t, 0.1, i === 14);
+      tone(hz(BASS[bar] + (i % 4 === 3 ? 12 : 0)), t, STEP_LEN * 0.8, 'sawtooth', 0.24, musicBus, 900);
+      if (i % 4 === 0 || i === 6 || i === 14) [0, 1].forEach(k => tone(hz(chord[k] - 12), t, STEP_LEN * (i % 4 === 0 ? 1.8 : 0.9), 'sawtooth', 0.09, musicBus, 1900));
+      if (phrase === 1 && i % 2 === 0) tone(hz(chord[[0, 1, 2, 1, 2, 1, 0, 2][i / 2]] + 12), t, STEP_LEN * 1.6, 'square', 0.06, musicBus, 3200);
+      return;
+    }
+    if (song.style === 'chill') {                    // soft beach house: offbeat hats, warm keys, slow melody
+      if (i % 4 === 0) kick(t);
+      if (i % 4 === 2) hat(t, 0.09, true);
+      if (i === 4 || i === 12) noise(t, 0.12, 0.12, 3000);
+      if (i === 0 || i === 7 || i === 10) tone(hz(BASS[bar]), t, STEP_LEN * 2.5, 'triangle', 0.3, musicBus, 500);
+      if (i === 2 || i === 6 || i === 10 || i === 14) chord.forEach(n => tone(hz(n), t, STEP_LEN * 1.5, 'triangle', 0.035, musicBus, 2200));
+      const mel = [[0, 2], [3, 1], [6, 3], [10, 2], [12, 0]];
+      for (const [at, k] of mel) if (i === at && (bar + phrase) % 2 === 0) tone(hz(chord[k] + 12), t, STEP_LEN * 3, 'sine', 0.09, musicBus);
+      return;
+    }
+    if (song.style === 'dark') {                     // night drive: rolling 16th bass, sparse stabs, tension
+      if (i % 4 === 0) kick(t);
+      if (i === 4 || i === 12) noise(t, 0.25, 0.22, 900);
+      if (i % 4 === 2) hat(t, 0.1);
+      tone(hz(BASS[bar] + ([0, 0, 12, 0][i % 4])), t, STEP_LEN * 0.7, 'sawtooth', 0.2, musicBus, 450 + 250 * Math.sin(s / 10));
+      if (i === 3 || i === 11) chord.forEach(n => tone(hz(n), t, STEP_LEN * 0.6, 'square', 0.04, musicBus, 1600));
+      if (i === 0 && bar % 2 === 0) chord.forEach(n => tone(hz(n - 12), t, STEP_LEN * 30, 'sawtooth', 0.025, musicBus, 700));
+      if (phrase === 1 && (i === 0 || i === 6)) tone(hz(chord[2] + 12), t, STEP_LEN * 4, 'triangle', 0.08, musicBus);
+      return;
+    }
+    if (song.style === 'dnb') {                      // fast breakbeat with a deep wobbling bass
+      if (i === 0 || i === 10) kick(t);
+      if (i === 4 || i === 12 || (i === 15 && bar % 2)) snare(t, 0.4);
+      hat(t, i % 2 ? 0.05 : 0.1);
+      if (i % 8 === 0) tone(hz(BASS[bar] - 12), t, STEP_LEN * 7, 'sine', 0.42, musicBus);
+      if (i % 8 === 0) tone(hz(BASS[bar]), t, STEP_LEN * 7, 'sawtooth', 0.08, musicBus, 300 + (i ? 400 : 150));
+      if (i === 0) chord.forEach(n => tone(hz(n), t, STEP_LEN * 15, 'triangle', 0.05, musicBus));
+      if (i % 4 === 2) tone(hz(chord[(s >> 2) % 3] + 24), t, STEP_LEN * 1.2, 'square', 0.04, musicBus, 4000);
+      return;
+    }
     if (i % 4 === 0) kick(t);
     if (i === 4 || i === 12) noise(t, 0.18, 0.35, 1500);
     if (i % 2 === 0) noise(t, 0.04, 0.12, 7000);
@@ -140,6 +185,13 @@ const Sound = (() => {
     },
     isMuted() { return muted; },
     click() { if (!ac) return; tone(880, ac.currentTime, 0.05, 'square', 0.05, sfxBus, 3000); },
+    // a different song: the next one, or a random new one
+    nextSong(random) {
+      let k = SONGS.indexOf(song);
+      if (random) { let n; do { n = Math.floor(Math.random() * SONGS.length); } while (n === k && SONGS.length > 1); k = n; } else k = (k + 1) % SONGS.length;
+      useSong(k); return song.name;
+    },
+    songName() { return song.name; },
     toggleMute() {
       if (!ac) return muted;
       muted = !muted;
