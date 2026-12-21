@@ -572,9 +572,14 @@ function populate() {
 function loadRealModels() {
   const gl = new GLTFLoader(), tmp = new THREE.Matrix4();
   const meshesOf = gltf => { const out = []; gltf.scene.updateMatrixWorld(true); gltf.scene.traverse(o => { if (o.isMesh) out.push(o); }); return out; };
-  gl.load('assets/models/boulder_01/boulder_01.gltf', gltf => {
+  gl.load('assets/models/boulder_01/boulder_low.glb', gltf => {
+    // a light copy of the scanned boulder (about 1,200 triangles), with the scan's own photo textures
     const list = placements.rock; if (!list.length) return;
+    const tl = new THREE.TextureLoader(), T = f => { const t = tl.load('assets/models/boulder_01/textures/boulder_01_' + f + '_1k.jpg'); t.flipY = false; return t; };
+    const diff = T('diff'); diff.colorSpace = THREE.SRGBColorSpace; const arm = T('arm');
+    const rockMat = new THREE.MeshStandardMaterial({ map: diff, normalMap: T('nor_gl'), roughnessMap: arm, aoMap: arm, metalnessMap: arm, roughness: 1, metalness: 1 });
     for (const m of meshesOf(gltf)) {
+      m.material = rockMat; if (!m.geometry.attributes.uv1) m.geometry.setAttribute('uv1', m.geometry.attributes.uv);
       const im = new THREE.InstancedMesh(m.geometry, m.material, list.length), fix = new THREE.Matrix4().makeScale(1.9, 1.9, 1.9).multiply(new THREE.Matrix4().makeTranslation(0, -0.25, 0));
       list.forEach((p, k) => { tmp.multiplyMatrices(p.m, fix); im.setMatrixAt(k, tmp); });
       im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
@@ -583,7 +588,7 @@ function loadRealModels() {
   });
   gl.load('assets/models/grass_medium_01/grass_medium_01.gltf', gltf => {
     // only the lighter tufts, so thousands of them stay smooth to draw
-    const tufts = meshesOf(gltf).filter(m => m.geometry.index.count / 3 <= 1500);
+    const tufts = meshesOf(gltf).filter(m => m.geometry.index.count / 3 <= 900);
     for (const m of tufts) {
       m.geometry = m.geometry.clone(); m.geometry.translate(-m.position.x, 0, 0);
       Object.assign(m.material, { transparent: false, alphaTest: 0.45, depthWrite: true, side: THREE.DoubleSide });
@@ -858,7 +863,7 @@ function resetRace() {
   REC.length = 0; replay = null; slowmo = 0; crashCam = 0; lapStart = 0; lastLap = 0; bestLapRun = 0; recordMsg = ''; winT = -1; sadT = -1; confetti.length = 0; for (const f of FW.list) f.life = 0;
   raceTime = 0; kos = 0; finishPlace = 0; shake = 0; messages = []; sparks = [];
   rivals.forEach((r, i) => Object.assign(r, {
-    s: 6 + i * 6, x: LANES[i % 3] + rand(-0.6, 0.6), speed: 0, base: MAX * rand(0.86, 0.97) * LV.rival, hp: 100, down: 0, cd: rand(1, 3),
+    s: 6 + i * 6, x: LANES[i % 3] + rand(-0.6, 0.6), speed: 0, base: MAX * LV.rival, hp: 100, down: 0, cd: rand(1, 3),
     aggr: rand(0.6, 1.4), targetX: LANES[i % 3], laneT: rand(1, 4), act: 0, actKick: false, actDir: 1, flash: 0, seed: rand(0, 9)
   }));
   traffic.forEach((c, i) => { const x = pick(LANES); Object.assign(c, { s: 120 + i * (L - 200) / traffic.length, x, tx: x, laneT: rand(4, 12), speed: MAX * rand(0.22, 0.38) }); });
@@ -1208,14 +1213,16 @@ function updateRival(r, dt) {
   } else {
     let target = r.base; const gap = gapOfTotal(r.s, player.s);
     // keep the race close: riders far behind you push harder, riders far ahead ease off a little
-    target *= 1 + clamp(-gap / 500, -0.12 * LV.rival, 0.22);
+    target *= 1 + clamp(-gap / 500, -0.12, 0.3);
     if (player.s > (LAPS - 1) * L) target *= 1.04;                  // everyone pushes on the last lap
     // nitro bursts when chasing you down or defending a lead
     r.boostT = Math.max(0, (r.boostT || 0) - dt);
     if (state === 'race' && r.boostT <= 0 && Math.abs(gap) < 70 && Math.random() < dt * 0.06 * LV.attack + dt * 0.02) r.boostT = rand(1.5, 2.8);
-    if (r.boostT > 0) target *= 1.22;
+    // every rider has the same bike: the same top speed as you, and the same nitro top speed
+    target = Math.min(target, MAX);
+    if (r.boostT > 0) target = MAX * 1.4;
     if (Math.abs(r.x) > ROAD + 0.9) target = OFF_LIMIT;
-    r.speed += (r.speed < target ? ACCEL * 0.8 : DECEL) * dt; r.speed = clamp(r.speed, 0, MAX * (r.boostT > 0 ? 1.3 : 1.15));
+    r.speed += (r.speed < target ? ACCEL * 0.8 : DECEL) * dt; r.speed = clamp(r.speed, 0, r.boostT > 0 ? MAX * 1.4 : MAX);
     r.laneT -= dt;
     if (r.laneT <= 0) { r.laneT = rand(2, 5); r.targetX = pick(LANES) + rand(-0.8, 0.8); }
     for (const c of traffic) { const g = gapOf(c.s, r.s); if (g > 0 && g < 45 && Math.abs(c.x - r.x) < 2.2) r.targetX = c.x > 0 ? c.x - 4.4 : c.x + 4.4; }
