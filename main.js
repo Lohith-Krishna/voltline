@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -362,7 +363,7 @@ function buildWorld() {
   banner.position.y = 7; banner.castShadow = true; gantry.add(banner);
   gantry.position.copy(p0); gantry.rotation.y = Math.atan2(TF[0].x, TF[0].z) + Math.PI; scene.add(gantry);
 }
-const world = {};
+const world = { parts: {} };
 
 // ---------------------------------------------------------------- roadside props (instanced)
 const MAT = {
@@ -471,6 +472,7 @@ function buildGrass() {
   const im = new THREE.InstancedMesh(geo, mat, list.length);
   list.forEach((m, k) => im.setMatrixAt(k, m));
   im.receiveShadow = true; scene.add(im);
+  world.grassCards = im; world.grassSpots = list.map(m => { const p = V(), q = new THREE.Quaternion(), sc = V(); m.decompose(p, q, sc); return new THREE.Matrix4().compose(p, q, V(1, 1, 1)); });
 }
 function mergeTwo(a, b) {
   const g = new THREE.BufferGeometry(), na = a.attributes.position.count;
@@ -544,6 +546,7 @@ function populate() {
     } else if (z === 'mountain') {
       if (k % 4 === 0) { place('rail', s, -ROAD - 1.6, { solid: 'BARRIER!', r: 0.25, sink: 0 }); place('rail', s, ROAD + 1.6, { solid: 'BARRIER!', r: 0.25, sink: 0 }); }
       for (let n = 0; n < 2; n++) place('pine', s, side() * rand(12, 200), { yaw: rand(0, 6), scale: Array(3).fill(rand(0.8, 1.7)) });
+      if (k % 5 === 2) place('rock', s, side() * rand(10.5, 16), { solid: 'ROCKS!', r: 1.3, yaw: rand(0, 6), scale: Array(3).fill(rand(0.8, 1.5)) });
       if (k % 7 === 0) place('rock', s, side() * rand(11, 40), { yaw: rand(0, 6), scale: [rand(1, 3), rand(0.8, 2), rand(1, 2.5)] });
     } else {
       place('tree', s, side() * rand(12, 170), { yaw: rand(0, 6), scale: Array(3).fill(rand(0.8, 1.4)) });
@@ -560,9 +563,41 @@ function populate() {
       const im = new THREE.InstancedMesh(geo, mat, list.length);
       list.forEach((p, k) => { tmp.multiplyMatrices(p.m, local); im.setMatrixAt(k, tmp); if (tint && p.color) im.setColorAt(k, p.color); });
       im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere();
-      scene.add(im);
+      scene.add(im); (world.parts[type] = world.parts[type] || []).push(im);
     }
   }
+  loadRealModels();
+}
+// ---- real scanned models (Poly Haven, CC0): they replace the simple rocks and grass once downloaded
+function loadRealModels() {
+  const gl = new GLTFLoader(), tmp = new THREE.Matrix4();
+  const meshesOf = gltf => { const out = []; gltf.scene.updateMatrixWorld(true); gltf.scene.traverse(o => { if (o.isMesh) out.push(o); }); return out; };
+  gl.load('assets/models/boulder_01/boulder_01.gltf', gltf => {
+    const list = placements.rock; if (!list.length) return;
+    for (const m of meshesOf(gltf)) {
+      const im = new THREE.InstancedMesh(m.geometry, m.material, list.length), fix = new THREE.Matrix4().makeScale(1.9, 1.9, 1.9).multiply(new THREE.Matrix4().makeTranslation(0, -0.25, 0));
+      list.forEach((p, k) => { tmp.multiplyMatrices(p.m, fix); im.setMatrixAt(k, tmp); });
+      im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+    }
+    for (const im of world.parts.rock || []) im.visible = false;
+  });
+  gl.load('assets/models/grass_medium_01/grass_medium_01.gltf', gltf => {
+    // only the lighter tufts, so thousands of them stay smooth to draw
+    const tufts = meshesOf(gltf).filter(m => m.geometry.index.count / 3 <= 1500);
+    for (const m of tufts) {
+      m.geometry = m.geometry.clone(); m.geometry.translate(-m.position.x, 0, 0);
+      Object.assign(m.material, { transparent: false, alphaTest: 0.45, depthWrite: true, side: THREE.DoubleSide });
+    }
+    const spots = world.grassSpots, keep = TOUCH ? 3 : 2, buckets = tufts.map(() => []);
+    spots.forEach((mtx, k) => { if (k % keep === 0) buckets[k % tufts.length].push(mtx); });
+    tufts.forEach((m, n) => {
+      const list = buckets[n]; if (!list.length) return;
+      const im = new THREE.InstancedMesh(m.geometry, m.material, list.length), sc = new THREE.Matrix4();
+      list.forEach((mtx, k) => { const f = rand(3.5, 6); tmp.multiplyMatrices(mtx, sc.makeScale(f, f * rand(0.9, 1.4), f)); im.setMatrixAt(k, tmp); });
+      im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+    });
+    world.grassCards.visible = false;
+  });
 }
 
 // ---------------------------------------------------------------- vehicles and riders
