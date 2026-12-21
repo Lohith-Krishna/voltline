@@ -27,6 +27,11 @@
   #touch .right { left: calc(124px + env(safe-area-inset-left)); }
   #touch .gas { width: 100px; height: 100px; right: calc(18px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); background: rgba(40,150,60,0.45); }
   #touch .brake { width: 72px; height: 72px; right: calc(130px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); background: rgba(170,40,40,0.45); }
+  #touch .pausebtn { width: 40px; height: 40px; left: calc(50% + 28px); top: calc(96px + env(safe-area-inset-top)); font-size: 13px; }
+  #pause { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(5,8,15,0.6); z-index: 20; font-family: sans-serif; }
+  #pause h2 { color: #ffd84f; letter-spacing: 6px; margin: 0 0 8px; font-size: 34px; }
+  #pause button { min-width: 240px; font: bold 18px sans-serif; letter-spacing: 2px; color: #fff; background: rgba(20,26,38,0.9); border: 1px solid rgba(255,255,255,0.2); border-left: 4px solid #ff6a3c; border-radius: 6px; padding: 12px 18px; cursor: pointer; text-align: left; }
+  #pause button:hover, #pause button:focus { background: rgba(255,106,60,0.9); outline: none; }
   #touch .song { width: 40px; height: 40px; left: calc(50% - 20px); top: calc(96px + env(safe-area-inset-top)); font-size: 18px; }
   #touch .nitro { width: 72px; height: 72px; right: calc(32px + env(safe-area-inset-right)); bottom: calc(132px + env(safe-area-inset-bottom)); background: rgba(40,110,220,0.5); }
   #touch .atk { width: 58px; height: 58px; font-size: 11px; }
@@ -93,10 +98,11 @@
   <button class="atk kl" data-a="-1,1">KICK<br>◀</button><button class="atk cl" data-a="-1,0">CLUB<br>◀</button>
   <button class="atk cr" data-a="1,0">CLUB<br>▶</button><button class="atk kr" data-a="1,1">KICK<br>▶</button>
   <button class="nitro" data-k="Space">NITRO</button><button class="brake" data-k="ArrowDown">BRAKE</button><button class="gas" data-k="ArrowUp">GAS</button>
-  <button class="song" data-k="KeyN">♪</button>
+  <button class="song" data-k="KeyN">♪</button><button class="pausebtn" data-k="KeyP">❚❚</button>
 </div>
 <button id="tstart">START ▶</button>
 <div id="rotate">Turn your phone sideways to ride 🏍️</div>
+<div id="pause"><h2>PAUSED</h2><button data-a="resume">▶&nbsp; RESUME</button><button data-a="restart">↻&nbsp; RESTART RACE</button><button data-a="menu">☰&nbsp; MAIN MENU</button></div>
 <div id="menu">
   <div class="brand"><div class="t1">VOLTLINE</div><div class="t2">MOTO BRAWL</div></div>
   <button class="rider" id="riderchip">RIDER: <b id="ridername">—</b> ✎</button>
@@ -152,7 +158,7 @@
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="audio.js?v=37"></script>
-<script type="module" src="main.js?v=37"></script>
+<script src="audio.js?v=40"></script>
+<script type="module" src="main.js?v=40"></script>
 </body>
 </html>

@@ -461,7 +461,7 @@ function buildGrass() {
   for (let s = 0; s < L; s += step) {
     const i = sIdx(s);
     for (let n = 0; n < 4; n++) {
-      const x = (Math.random() < 0.5 ? -1 : 1) * rand(ROAD + 1.4, ROAD + 26);
+      const x = (Math.random() < 0.5 ? -1 : 1) * rand(ROAD + 2.2, ROAD + 26);
       const w = groundSplat(i, x, groundY(i, x) - P[i].y);
       if (w[0] + w[3] < 0.6 || ZONE[i] === 'city' && Math.abs(x) < 13) continue;
       const pos = trackPos(s + rand(-0.6, 0.6), x); pos.y = groundY(i, x) - 0.05;
@@ -551,7 +551,7 @@ function buildPerson(beach) {
   for (const side of [-1, 1]) {
     const hip = new THREE.Group(); hip.position.set(side * 0.09, 0.95, 0); body.add(hip);
     const leg = new THREE.Mesh(PG.leg, legs); hip.add(leg);
-    const sh = new THREE.Mesh(PG.shoe, shoe); sh.position.y = -0.84; hip.add(sh);
+    const sh = new THREE.Mesh(PG.shoe, shoe); sh.position.y = -0.6; hip.add(sh);
     const shoulder = new THREE.Group(); shoulder.position.set(side * 0.24, 1.42, 0); body.add(shoulder);
     const arm = new THREE.Mesh(PG.arm, beach ? skin : top); shoulder.add(arm);
     const hand = new THREE.Mesh(PG.head, skin); hand.scale.setScalar(0.38); hand.position.y = -0.47; shoulder.add(hand);
@@ -674,7 +674,6 @@ function loadRealModels() {
     // only the lighter tufts, so thousands of them stay smooth to draw
     const tufts = meshesOf(gltf).filter(m => m.geometry.index.count / 3 <= 900);
     for (const m of tufts) {
-      m.geometry = m.geometry.clone(); m.geometry.translate(-m.position.x, 0, 0);
       Object.assign(m.material, { transparent: false, alphaTest: 0.45, depthWrite: true, side: THREE.DoubleSide });
     }
     const spots = world.grassSpots, keep = TOUCH ? 3 : 2, buckets = tufts.map(() => []);
@@ -721,7 +720,7 @@ function buildBike(paint) {
   addMesh(g, new THREE.BoxGeometry(0.5, 0.34, 0.6), paintM, 0, 0.66, 0.2, 0, 0, 0, 0.9, 1, 1);                  // side panels
   addMesh(g, new THREE.SphereGeometry(0.5, 20, 12), BIKE_M.glass, 0, 1.2, 0.68, -0.5, 0, 0, 0.36, 0.08, 0.3);  // screen
   addMesh(g, new THREE.BoxGeometry(0.26, 0.07, 0.5), BIKE_M.seat, 0, 0.98, -0.22, 0.06, 0, 0);
-  addMesh(g, new THREE.CylinderGeometry(0.045, 0.15, 0.62, 4), paintM, 0, 1.02, -0.58, -Math.PI / 2 - 0.12, Math.PI / 4, 0, 1, 1, 0.75); // tail cowl
+  addMesh(g, new THREE.BoxGeometry(0.22, 0.09, 0.4), paintM, 0, 1.0, -0.66, -0.12, 0, 0); // tail cowl: flat seat tail
   addMesh(g, new THREE.BoxGeometry(0.2, 0.08, 0.36), BIKE_M.black, 0, 0.93, -0.55, 0.12, 0, 0);                       // under-tail
   addMesh(g, new THREE.BoxGeometry(0.17, 0.045, 0.03), BIKE_M.tail, 0, 1.02, -0.9);
   addMesh(g, new THREE.BoxGeometry(0.17, 0.11, 0.012), BIKE_M.plate, 0, 0.8, -0.95, 0.35, 0, 0);
@@ -948,6 +947,20 @@ function setupActors() {
   }
 }
 let songMsg = '';
+let paused = false;
+const pauseEl = document.getElementById('pause');
+function setPause(on) {
+  if (on && (mp.on || !(state === 'race' || state === 'countdown'))) { if (mp.on && on) say('NO PAUSING IN AN ONLINE RACE', '#fb4'); return; }
+  paused = on; pauseEl.style.display = on ? 'flex' : 'none';
+  for (const k in keys) keys[k] = false;
+  if (on && !TOUCH) setTimeout(() => pauseEl.querySelector('button').focus(), 30);
+}
+pauseEl.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const a = b.dataset.a; setPause(false);
+  if (a === 'restart') { if (replay) endReplay(); pickLevel(); resetRace(); pickConditions(); state = 'countdown'; }
+  if (a === 'menu') { if (replay) endReplay(); heat = 0; pursuit = false; Sound.siren(false); resetRace(); state = 'title'; showPage('main'); }
+});
 function resetRace() {
   songMsg = '♪  ' + Sound.nextSong(true);
   Object.assign(player, { s: 0, x: 0, vx: 0, speed: 0, hp: 100, nitro: 40, lean: 0, invul: 0, cd: 0, act: null, boosting: false,
@@ -978,6 +991,7 @@ tStart.onclick = () => { readName(); pressEnter(); };
 for (const b of touchEl.querySelectorAll('button')) {
   const k = b.dataset.k, a = b.dataset.a;
   const down = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) {} b.classList.add('on');
+    if (k === 'KeyP') { setPause(!paused); return; }
     if (k === 'KeyN') { say('♪  ' + Sound.nextSong(false), '#ffd9a0'); return; }
     if (k) keys[k] = true; else { const [dir, kick] = a.split(','); attack(+dir, kick === '1'); } };
   const up = e => { e.preventDefault(); b.classList.remove('on'); if (k) keys[k] = false; };
@@ -1056,7 +1070,7 @@ function fillRecords() {
 function fillHelp() {
   document.getElementById('helptext').innerHTML = TOUCH ?
     '<b>GAS</b> and <b>BRAKE</b> on the right, <b>◀ ▶</b> steer on the left.<br><b>Club</b> and <b>kick</b> buttons hit riders beside you. <b>NITRO</b> for a burst of speed.<br>Ride right behind a rider to <b>slipstream</b>. Grab blue cans for nitro.<br>Ride rough and the <b>police</b> will chase you. Get caught and you are busted.<br>' + LAPS + ' laps against 7 riders. Finish on top for the trophy.'
-  : '<b>↑ / W</b> throttle &nbsp; <b>↓ / S</b> brake &nbsp; <b>← → / A D</b> steer<br><b>J / K</b> club left / right &nbsp; <b>Q / E</b> kick left / right<br><b>SPACE or SHIFT</b> (with throttle) nitro<br><b>M</b> music on/off &nbsp; <b>N</b> next song &nbsp; <b>V</b> mirror &nbsp; <b>R</b> instant replay<br>Ride right behind a rider to <b>slipstream</b>. Grab blue cans for nitro.<br>Ride rough and the <b>police</b> will chase you. Get caught and you are busted.<br>' + LAPS + ' laps against 7 riders. Finish on top for the trophy.';
+  : '<b>↑ / W</b> throttle &nbsp; <b>↓ / S</b> brake &nbsp; <b>← → / A D</b> steer<br><b>J / K</b> club left / right &nbsp; <b>Q / E</b> kick left / right<br><b>SPACE or SHIFT</b> (with throttle) nitro<br><b>M</b> music on/off &nbsp; <b>N</b> next song &nbsp; <b>P / Esc</b> pause &nbsp; <b>V</b> mirror &nbsp; <b>R</b> instant replay<br>Ride right behind a rider to <b>slipstream</b>. Grab blue cans for nitro.<br>Ride rough and the <b>police</b> will chase you. Get caught and you are busted.<br>' + LAPS + ' laps against 7 riders. Finish on top for the trophy.';
 }
 showPage(playerName ? 'main' : 'rider');
 addEventListener('keydown', e => {
@@ -1083,6 +1097,8 @@ addEventListener('keydown', e => {
     else if (state === 'title') { if (menuPage === 'main') startQuickRace(); }
     else if (state === 'finished' || state === 'wrecked') { if (replay) endReplay(); pickLevel(); resetRace(); pickConditions(); state = 'countdown'; }
   }
+  if (e.code === 'Escape' || e.code === 'KeyP') { setPause(!paused); return; }
+  if (paused) return;
   if (e.code === 'KeyV') mirrorOn = !mirrorOn;
   if (e.code === 'KeyR') { if (replay) endReplay(); else startReplay(); }
   if (e.code === 'KeyN') say('♪  ' + Sound.nextSong(false), '#ffd9a0');
@@ -1642,7 +1658,7 @@ function syncScene() {
     swing: pl.act && !pl.act.kick, kick: pl.act && pl.act.kick, dir: pl.act ? pl.act.dir : 1, t: pl.act ? pl.act.t : 0,
     flash: pl.invul > 0 && Math.floor(pl.invul * 20) % 2 === 0
   }, time);
-  playerRig.flame.visible = pl.boosting; playerRig.flame.scale.y = rand(0.7, 1.3);
+  playerRig.flame.visible = !!pl.boosting && pl.down <= 0; playerRig.flame.scale.y = rand(0.7, 1.3);
 
   for (const r of rivals) {
     orient(r.rig.root, r.s, r.x);
@@ -1681,7 +1697,7 @@ function syncScene() {
     }
     poseRider(rg.rider, { tuck: rm.boosting ? 1 : clamp((rm.speed / MAX - 0.5) / 0.45, 0, 1), hang: rm.down > 0 ? 0 : clamp(rm.lean / 0.42, -1, 1), seed: 5,
       swing: rm.act && !rm.act.kick, kick: rm.act && rm.act.kick, dir: rm.act ? rm.act.dir : 1, t: rm.act ? rm.act.t : 0, flash: rm.flash > 0 }, time);
-    rg.flame.visible = rm.boosting; rg.flame.scale.y = rand(0.7, 1.3);
+    rg.flame.visible = !!rm.boosting; rg.flame.scale.y = rand(0.7, 1.3);
     rg.root.visible = Math.abs(gapOf(rm.s, pl.s)) < 900;
   }
   updateCans(time);
@@ -1693,8 +1709,8 @@ function syncScene() {
     // trackside cameras, like a TV broadcast
     const anchor = Math.floor(pl.s / 70) * 70 + 55;
     if (!replay.cam || replay.cam.anchor !== anchor) replay.cam = { anchor, side: Math.random() < 0.5 ? -1 : 1 };
-    const c = trackPos(anchor, replay.cam.side * (ROAD + 3));
-    camera.position.copy(c).add(V(0, 2.2, 0));
+    const c = trackPos(anchor, replay.cam.side * (ROAD + 7.5));
+    camera.position.copy(c).add(V(0, 3.2, 0));
     camera.lookAt(base.x, base.y + 1, base.z);
   } else if (pl.down > 0) {
     // crash cam: swing round to the side and follow the rider down the road
@@ -1728,7 +1744,7 @@ function syncScene() {
     camera.lookAt(look);
     camera.rotateZ(-pl.lean * 0.25);
   }
-  camera.fov = lerp(camera.fov, 60 + sp * 14 + (pl.boosting ? 8 : 0), 0.08); camera.updateProjectionMatrix();
+  camera.fov = lerp(camera.fov, 60 + sp * 18 + (pl.boosting ? 10 : 0), 0.08); camera.updateProjectionMatrix();
   sun.position.copy(base).addScaledVector(SUN_DIR, 200); sun.target.position.copy(base);
   sky.position.copy(camera.position); stars.position.copy(camera.position);
   if (COND.tod === 'night') sun.position.copy(base).add(V(60, 200, -80));
@@ -1787,15 +1803,20 @@ function drawHud() {
   }
   const pl = player, sp = pl.speed / MAX, SY = TOUCH ? 10 : H - 84, SX = TOUCH ? W / 2 + MIRROR.w / 2 + 12 : W - 150;
   const tagged = [...rivals, ...police]; if (mp.on) tagged.push(mp.remote);
-  for (const r of tagged) {           // name tags over nearby riders
-    const g = gapOf(r.s, pl.s); if (r.down > 0 || g < 2 || g > 45) continue;
+  const drawnTags = [];
+  tagged.sort((a, b) => Math.abs(gapOf(a.s, pl.s)) - Math.abs(gapOf(b.s, pl.s)));
+  for (const r of tagged) {           // name tags over nearby riders: nearest first, no pile-ups
+    const g = gapOf(r.s, pl.s); if (r.down > 0 || g < 2 || g > 35) continue;
     const v = trackPos(r.s, r.x).add(V(0, 2.1, 0)).project(camera); if (v.z > 1) continue;
     const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H;
+    if (drawnTags.some(t => Math.abs(t[0] - x) < 70 && Math.abs(t[1] - y) < 22)) continue;
+    drawnTags.push([x, y]); ctx.globalAlpha = clamp((35 - g) / 15, 0.25, 1);
     ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 3;
     ctx.strokeText(r.name, x, y - 6); ctx.fillText(r.name, x, y - 6);
     ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x - 22, y, 44, 4); ctx.fillStyle = r.color; ctx.fillRect(x - 22, y, 44 * r.hp / 100, 4);
+    ctx.globalAlpha = 1;
   }
-  if (pl.down <= 0 && state !== 'replay') {           // your own name tag
+  if (pl.down <= 0 && (state === 'countdown' || (state === 'race' && raceTime < 3))) {           // your own name tag, only at the start
     const v = trackPos(pl.s, pl.x).add(V(0, 2.05, 0)).project(camera);
     if (v.z < 1) {
       const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H;
@@ -1934,6 +1955,7 @@ function frame(now) {
   const real = Math.min(0.25, (now - last) / 1000); last = now;
   // move the game forward by exactly the time since the last frame, so motion is smooth on any screen
   let d = real * (slowmo > 0 ? 0.35 : 1); slowmo = Math.max(0, slowmo - real);
+  if (paused) d = 0;
   while (d > 1e-6) { const st = Math.min(d, 1 / 30); update(st); time += st; d -= st; }
   syncScene();
   renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
