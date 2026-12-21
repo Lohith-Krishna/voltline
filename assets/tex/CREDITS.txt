@@ -1,0 +1,4 @@
+Textures and sky from Poly Haven (https://polyhaven.com), licensed CC0 (public domain).
+sky_1k.hdr: kloofendal_48d_partly_cloudy_puresky
+grass_*: aerial_grass_rock   sand_*: coast_sand_01   rock_*: aerial_rocks_02
+asphalt_*: asphalt_02        forest_*: forest_ground_04

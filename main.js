@@ -3,6 +3,7 @@
 // fight rival riders with a club and kicks, dodge traffic, grab nitro.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -46,6 +47,12 @@ function makeSky() {
   return s;
 }
 const sky = makeSky(); scene.add(sky);
+let HDR = null, HDR_ENV = null;          // a photographed sky with real clouds (Poly Haven, CC0)
+new RGBELoader().load('assets/tex/sky_1k.hdr', t => {
+  t.mapping = THREE.EquirectangularReflectionMapping; HDR = t;
+  HDR_ENV = pmrem.fromEquirectangular(t).texture;
+  if (typeof applyConditions === 'function' && headlight) applyConditions();
+});
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envScene = new THREE.Scene(), envSky = makeSky(); envScene.add(envSky);
 scene.environment = pmrem.fromScene(envScene).texture;
@@ -73,7 +80,7 @@ const ZONES = ['city', 'coast', 'mountain', 'forest'];
 function zoneAt(u) { return u < 0.14 ? 'city' : u < 0.4 ? 'coast' : u < 0.66 ? 'mountain' : u < 0.88 ? 'forest' : 'city'; }
 const gauss = (u, c, w) => Math.exp(-((((u - c) / w)) ** 2));
 function elev(u) {
-  return 5 + 1.5 * Math.sin(u * Math.PI * 2 * 11) + 85 * gauss(u, 0.53, 0.075)
+  return 5 + 1.5 * Math.sin(u * Math.PI * 2 * 11) + 55 * gauss(u, 0.53, 0.085)
        + 9 * gauss(u, 0.77, 0.06) * (1 + Math.sin(u * Math.PI * 2 * 24));
 }
 
@@ -81,7 +88,7 @@ function buildTrack() {
   const pts = [], M = 96;
   for (let i = 0; i < M; i++) {
     const th = i / M * Math.PI * 2;
-    const r = 950 + 210 * Math.sin(3 * th) + 110 * Math.sin(5 * th + 1) + 55 * Math.sin(8 * th + 2);
+    const r = 590 + 125 * Math.sin(3 * th) + 55 * Math.sin(5 * th + 1) + 18 * Math.sin(8 * th + 2);   // ~3.7 km lap
     pts.push(V(Math.cos(th) * r, 0, -Math.sin(th) * r));
   }
   const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
@@ -175,8 +182,9 @@ function rippleNormals() {
 }
 
 // ---------------------------------------------------------------- world meshes
-function ribbon(offsets, yFn, colorFn, uvFn, material) {
+function ribbon(offsets, yFn, colorFn, uvFn, material, splatFn) {
   const K = offsets.length, pos = new Float32Array(N * K * 3), col = colorFn ? new Float32Array(N * K * 3) : null;
+  const spl = splatFn ? new Float32Array(N * K * 4) : null;
   const uv = uvFn ? new Float32Array(N * K * 2) : null, idx = [];
   const c = new THREE.Color();
   for (let i = 0; i < N; i++) for (let k = 0; k < K; k++) {
@@ -185,12 +193,14 @@ function ribbon(offsets, yFn, colorFn, uvFn, material) {
     pos[q * 3] = p.x + R[i].x * o; pos[q * 3 + 1] = y; pos[q * 3 + 2] = p.z + R[i].z * o;
     if (col) { colorFn(i, o, y - p.y, c); col[q * 3] = c.r; col[q * 3 + 1] = c.g; col[q * 3 + 2] = c.b; }
     if (uv) { const [a, b] = uvFn(i, k); uv[q * 2] = a; uv[q * 2 + 1] = b; }
+    if (spl) spl.set(splatFn(i, o, y - p.y), q * 4);
   }
   for (let i = 0; i < N; i++) { const j = (i + 1) % N; for (let k = 0; k < K - 1; k++) { const a = i * K + k, b = a + 1, c2 = j * K + k, d = c2 + 1; idx.push(a, b, c2, b, d, c2); } }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   if (uv) g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (spl) g.setAttribute('splat', new THREE.BufferAttribute(spl, 4));
   g.setIndex(idx); g.computeVertexNormals();
   const m = new THREE.Mesh(g, material); m.receiveShadow = true; return m;
 }
@@ -200,6 +210,51 @@ const COLS = {
   grass: new THREE.Color('#5f8a3a'), dry: new THREE.Color('#8f9a55'), sand: new THREE.Color('#d9c793'), wetSand: new THREE.Color('#b3a06f'),
   pave: new THREE.Color('#9b9a95'), rock: new THREE.Color('#7b766e'), snow: new THREE.Color('#f1f4f8'), forest: new THREE.Color('#4a7d2d'), pine: new THREE.Color('#3f6a35')
 };
+// ---- real photo textures (free CC0 from Poly Haven), loaded from assets/tex
+const texLoader = new THREE.TextureLoader();
+function photo(name, srgb = true) {
+  const t = texLoader.load('assets/tex/' + name);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const PHOTO = { grass: photo('grass_diff.jpg'), sand: photo('sand_diff.jpg'), rock: photo('rock_diff.jpg'), forest: photo('forest_diff.jpg') };
+// How much of each texture a ground point gets: [grass, sand, rock, forest]. Whatever is left uses the plain colour (pavement, snow).
+function groundSplat(i, o, rel) {
+  const w = BW[i], ax = Math.abs(o), out = [0, 0, 0, 0];
+  const add = (k, v) => { out[k] += v; };
+  for (const z of ZONES) {
+    const f = w[z]; if (f <= 0) continue;
+    if (z === 'city') { if (ax >= 13) add(0, f); }
+    else if (z === 'coast') add(o > 8 ? 1 : 0, f);
+    else if (z === 'mountain') { if (rel > 125) {} else if (rel > 55) add(2, f); else if (rel > 30) { add(2, f * 0.5); add(0, f * 0.5); } else add(0, f); }
+    else add(3, f);
+  }
+  return out;
+}
+// Ground material: blends the photo textures by those weights, in world space so they never stretch.
+function groundMaterial() {
+  const m = std('#ffffff', 1, { vertexColors: true, side: THREE.DoubleSide });
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, { tGrass: { value: PHOTO.grass }, tSand: { value: PHOTO.sand }, tRock: { value: PHOTO.rock }, tForest: { value: PHOTO.forest } });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 splat;\nvarying vec4 vSplat;\nvarying vec3 vWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = splat;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tSand, tRock, tForest;\nvarying vec4 vSplat;\nvarying vec3 vWPos;')
+      .replace('#include <color_fragment>', `
+        vec2 tuv = vWPos.xz / 14.0;
+        vec2 tuv2 = vWPos.xz / 61.0 + 0.37;            // a second, larger scale hides the tiling
+        float tot = vSplat.x + vSplat.y + vSplat.z + vSplat.w;
+        vec3 tA = texture2D(tGrass, tuv).rgb * vSplat.x + texture2D(tSand, tuv * 1.6).rgb * vSplat.y
+                + texture2D(tRock, tuv * 0.7).rgb * vSplat.z + texture2D(tForest, tuv * 1.4).rgb * vSplat.w;
+        vec3 tB = texture2D(tGrass, tuv2).rgb * vSplat.x + texture2D(tSand, tuv2 * 1.6).rgb * vSplat.y
+                + texture2D(tRock, tuv2 * 0.7).rgb * vSplat.z + texture2D(tForest, tuv2 * 1.4).rgb * vSplat.w;
+        vec3 tex = mix(tA, tB, 0.35) / max(tot, 0.001);
+        diffuseColor.rgb = mix(diffuseColor.rgb * vColor, tex, clamp(tot, 0.0, 1.0));`);
+  };
+  return m;
+}
 function groundColor(i, o, rel, out) {
   const w = BW[i], tmp = new THREE.Color(); out.setRGB(0, 0, 0);
   const ax = Math.abs(o), n = 0.9 + 0.2 * Math.random();
@@ -216,8 +271,23 @@ function groundColor(i, o, rel, out) {
 
 function buildWorld() {
   scene.add(ribbon(GROUND_OFFS, (i, o) => Math.abs(o) < 8 ? P[i].y - 0.05 : groundY(i, o), groundColor, null,
-    std('#ffffff', 1, { vertexColors: true, side: THREE.DoubleSide })));
-  world.roadMat = std('#ffffff', 0.92, { map: roadTex, polygonOffset: true, polygonOffsetFactor: -1 });
+    groundMaterial(), groundSplat));
+  world.roadMat = std('#ffffff', 1, { map: roadTex, polygonOffset: true, polygonOffsetFactor: -1 });
+  const aN = photo('asphalt_nor.jpg', false), aR = photo('asphalt_rough.jpg', false);
+  aN.repeat.set(5, 8); aR.repeat.set(5, 8);
+  world.roadMat.normalMap = aN; world.roadMat.normalScale.set(0.6, 0.6); world.roadMat.roughnessMap = aR;
+  const img = new Image();
+  img.onload = () => {                         // repaint the road: photo asphalt, then the lines on top
+    const cv = roadTex.image, g = cv.getContext('2d'), w = cv.width, h = cv.height, tw = w / 5, th = h / 8;
+    for (let x = 0; x < w; x += tw) for (let y = 0; y < h; y += th) g.drawImage(img, x, y, tw, th);
+    g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(10,10,10,0.16)';
+    for (const c of [1, 3, 5]) for (const o of [-34, 34]) g.fillRect(w * c / 6 + o - 14, 0, 28, h);
+    g.fillStyle = '#e8e6dc'; g.fillRect(16, 0, 9, h); g.fillRect(w - 25, 0, 9, h);
+    for (const c of [1, 2]) for (const y of [0, h / 2]) g.fillRect(w * c / 3 - 5, y, 10, h * 0.25);
+    roadTex.needsUpdate = true;
+  };
+  img.src = 'assets/tex/asphalt_diff.jpg';
   const road = ribbon([-ROAD, ROAD], i => P[i].y + 0.02, null, (i, k) => [k, i * DS / 24], world.roadMat);
   scene.add(road);
   for (const side of [-1, 1]) {
@@ -230,14 +300,27 @@ function buildWorld() {
   const sea = new THREE.Mesh(new THREE.CircleGeometry(7000, 64), new THREE.MeshStandardMaterial({ color: 0x1c5a86, roughness: 0.08, metalness: 0.1, normalMap: seaN, normalScale: new THREE.Vector2(0.35, 0.35) }));
   sea.rotation.x = -Math.PI / 2; sea.position.y = 0; sea.receiveShadow = true; scene.add(sea);
   world.seaN = seaN;
-  // distant mountain ring
-  const rockM = std('#8796ab', 1, { flatShading: true, fog: false }), snowM = std('#e9eef5', 0.9, { flatShading: true, fog: false });
-  for (let k = 0; k < 46; k++) {
-    const a = k / 46 * Math.PI * 2 + rand(-0.05, 0.05), r = rand(2600, 3300), hgt = rand(350, 900), rad = rand(450, 800);
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, hgt, 7), rockM);
-    cone.position.set(Math.cos(a) * r, hgt / 2 - 20, Math.sin(a) * r); cone.rotation.y = rand(0, 3);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.3, hgt * 0.3, 7), snowM);
-    cap.position.y = hgt * 0.35 + 0.5; cone.add(cap); scene.add(cone);
+  // distant mountain range: rough, irregular peaks with real rock texture and snow only on the highest parts
+  const rockTex = photo('rock_diff.jpg'); rockTex.repeat.set(6, 3);
+  const rockM = std('#ffffff', 1, { fog: false, map: rockTex, vertexColors: true });
+  const snowC = new THREE.Color('#f2f5f8'), rockC = new THREE.Color('#9aa0a6'), tmpC = new THREE.Color();
+  for (let k = 0; k < 40; k++) {
+    const a = k / 40 * Math.PI * 2 + rand(-0.05, 0.05), r = rand(2600, 3300), hgt = rand(380, 950), rad = rand(600, 1000);
+    const geo = new THREE.ConeGeometry(rad, hgt, 40, 14, true);
+    const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), sd = rand(0, 100);
+    for (let v = 0; v < pos.count; v++) {
+      const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v), t = (y + hgt / 2) / hgt;   // 0 at the base, 1 at the tip
+      const ang = Math.atan2(z, x);
+      // ridges and gullies, stronger lower down, plus a lumpy skyline
+      const n = 1 + 0.22 * Math.sin(ang * 5 + sd) + 0.12 * Math.sin(ang * 11 + sd * 2 + t * 6) + 0.07 * Math.sin(ang * 23 + t * 15);
+      const lift = 1 + 0.18 * Math.sin(ang * 3 + sd) * t;
+      pos.setXYZ(v, x * n, (y + hgt / 2) * lift * (0.9 + 0.1 * Math.sin(ang * 7 + sd)) - hgt / 2, z * n);
+      const snow = clamp((t - 0.62 - 0.08 * Math.sin(ang * 9 + sd)) / 0.1, 0, 1) * (hgt > 600 ? 1 : 0.5);
+      tmpC.copy(rockC).lerp(snowC, snow); col.set([tmpC.r, tmpC.g, tmpC.b], v * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
+    const mtn = new THREE.Mesh(geo, rockM);
+    mtn.position.set(Math.cos(a) * r, hgt / 2 - 30, Math.sin(a) * r); mtn.rotation.y = rand(0, 6); scene.add(mtn);
   }
   // start/finish line and gantry
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(ROAD * 2, 2), std('#ffffff', 0.8, { map: checkerTex, polygonOffset: true, polygonOffsetFactor: -2 }));
@@ -577,7 +660,7 @@ function setupActors() {
     }
     police.push({ name: 'POLICE', rig, red, blue, color: '#4aa8ff' });
   }
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 20; i++) {
     const van = Math.random() < 0.3;
     traffic.push({ obj: buildCar(pick(['#b03a2e', '#1f4e79', '#d4ac0d', '#e5e7e9', '#1c2833', '#196f3d', '#7d3c98']), van), van });
   }
@@ -1053,7 +1136,7 @@ function applyConditions() {
   SUN_DIR.setFromSphericalCoords(1, THREE.MathUtils.degToRad(LOOK.phi), THREE.MathUtils.degToRad(150));
   for (const sk of [sky, envSky]) { const u = sk.material.uniforms; u.sunPosition.value.copy(SUN_DIR); u.rayleigh.value = LOOK.ray; u.turbidity.value = wet ? 14 : 5; }
   if (tod === 'night') { const u = envSky.material.uniforms; u.sunPosition.value.set(0, 0.05, -1); }   // keep a little ambient light
-  const old = scene.environment; scene.environment = pmrem.fromScene(envScene).texture; if (old) old.dispose();
+  const old = scene.environment; scene.environment = pmrem.fromScene(envScene).texture; if (old && old !== HDR_ENV) old.dispose();
   scene.environmentIntensity = tod === 'night' ? 0.12 : wet ? 0.6 : 1;
   sun.color.set(LOOK.sunC); sun.intensity = LOOK.sun * (wet ? 0.4 : 1);
   if (tod === 'night') sun.position.copy(V(0.3, 1, -0.5));
@@ -1069,6 +1152,11 @@ function applyConditions() {
   headlight.intensity = tod === 'night' ? 2500 : tod === 'sunset' || wet ? 600 : 0;
   world.roadMat.roughness = wet ? 0.28 : 0.92; world.roadMat.metalness = wet ? 0.2 : 0; world.roadMat.color.set(wet ? '#a9adb2' : '#ffffff');
   rain.visible = wet;
+  if (tod === 'day' && HDR) {             // daytime: the photographed sky lights the world and fills the background
+    const pm = scene.environment; scene.environment = HDR_ENV; if (pm && pm !== HDR_ENV) pm.dispose();
+    scene.environmentIntensity = wet ? 0.5 : 0.9;
+    if (!wet) { scene.background = HDR; scene.backgroundIntensity = 0.85; sky.visible = false; }
+  } else scene.backgroundIntensity = 1;
 }
 // small particle pools for spray and smoke
 const puffTex = canvasTex(64, 64, (g, w) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, w); });
@@ -1221,7 +1309,7 @@ function syncScene() {
   } else {
     const back = 4.3 - sp * 0.5, h = 1.85;
     const want = base.clone().addScaledVector(TF[i], -back).add(V(0, h, 0)).addScaledVector(R[i], -pl.lean * 0.8);
-    camera.position.lerp(want, 0.25);
+    if (camera.position.distanceTo(want) > 30) camera.position.copy(want); else camera.position.lerp(want, 0.25);
     const look = base.clone().addScaledVector(TF[i], 7).add(V(0, 1.25, 0));
     if (shake > 0) camera.position.add(V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(shake * 0.4));
     camera.lookAt(look);
