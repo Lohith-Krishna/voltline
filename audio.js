@@ -3,7 +3,7 @@ const Sound = (() => {
   let ac = null, master, musicBus, sfxBus, engineOsc, engineGain, engineFilter;
   let muted = false, playing = false, step = 0, nextTime = 0, timer = null;
   let sirenO = null, sirenL = null, sirenG = null;
-  let engineOsc2, windG, scrG, rainG, lastGear = 1, hornT = 0;
+  let throb, throbOsc, engineOsc2, windG, scrG, rainG, lastGear = 1, hornT = 0;
   const BPM = 124, STEP_LEN = 60 / BPM / 4; // 16th notes
 
   // A minor -> F -> C -> G, one bar each
@@ -21,10 +21,18 @@ const Sound = (() => {
     engineOsc = ac.createOscillator(); engineOsc.type = 'sawtooth';
     engineFilter = ac.createBiquadFilter(); engineFilter.type = 'lowpass'; engineFilter.frequency.value = 400;
     engineGain = ac.createGain(); engineGain.gain.value = 0;
-    engineOsc.connect(engineFilter); engineFilter.connect(engineGain); engineGain.connect(sfxBus);
+    // engine: saw + square voices -> soft distortion (grit) -> low-pass (exhaust body), with a throb at the firing rate
+    const shaper = ac.createWaveShaper(), curve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 2.6); }
+    shaper.curve = curve; shaper.oversample = '2x';
+    throb = ac.createGain(); throb.gain.value = 1;
+    throbOsc = ac.createOscillator(); throbOsc.type = 'triangle'; throbOsc.frequency.value = 20;
+    const throbDepth = ac.createGain(); throbDepth.gain.value = 0.35; throbOsc.connect(throbDepth); throbDepth.connect(throb.gain); throbOsc.start();
+    const body = ac.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 180; body.Q.value = 1.2; body.gain.value = 6;
+    engineOsc.connect(shaper); shaper.connect(engineFilter); engineFilter.connect(body); body.connect(throb); throb.connect(engineGain); engineGain.connect(sfxBus);
     engineOsc.start();
     engineOsc2 = ac.createOscillator(); engineOsc2.type = 'square';
-    const e2 = ac.createGain(); e2.gain.value = 0.5; engineOsc2.connect(e2); e2.connect(engineFilter); engineOsc2.start();
+    const e2 = ac.createGain(); e2.gain.value = 0.5; engineOsc2.connect(e2); e2.connect(shaperIn()); engineOsc2.start();
     // one looping noise feeds wind, tyre screech and rain
     const nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = nb.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -34,6 +42,7 @@ const Sound = (() => {
     windG = branch('lowpass', 600, 0.7); scrG = branch('bandpass', 2700, 6); rainG = branch('bandpass', 4200, 0.4);
   }
 
+  function shaperIn() { return engineOsc.__in || (engineOsc.__in = (() => { const g = ac.createGain(); g.connect(engineFilter); return g; })()); }
   function tone(freq, start, dur, type, vol, bus, cutoff) {
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = type; o.frequency.value = freq;
@@ -114,7 +123,7 @@ const Sound = (() => {
       if (!ac) return g;
       const t = ac.currentTime, f = 38 + rpm * 92 + g * 7 + (boost ? 18 : 0);
       if (g !== lastGear) { engineGain.gain.setValueAtTime(on ? 0.03 : 0, t); lastGear = g; }
-      engineOsc.frequency.setTargetAtTime(f, t, 0.05); engineOsc2.frequency.setTargetAtTime(f * 0.5, t, 0.05);
+      engineOsc.frequency.setTargetAtTime(f, t, 0.05); engineOsc2.frequency.setTargetAtTime(f * 0.5, t, 0.05); throbOsc.frequency.setTargetAtTime(f * 0.25, t, 0.05);
       engineFilter.frequency.setTargetAtTime(350 + rpm * 1100 + (boost ? 700 : 0), t, 0.06);
       engineGain.gain.setTargetAtTime(on ? 0.045 + rpm * 0.05 + speedPct * 0.02 : 0, t, 0.08);
       return g;

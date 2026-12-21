@@ -4,6 +4,11 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -37,6 +42,30 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+// ---- camera effects (computers only; phones skip them to stay smooth): light glow, speed blur and a soft vignette
+const FX = !(matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+let composer = null, speedPass = null;
+if (FX) {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.5, 0.92));
+  speedPass = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, amount: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float amount; varying vec2 vUv;
+      void main() {
+        vec2 c = vec2(0.5, 0.55), d = vUv - c; float r = length(d);
+        vec4 acc = vec4(0.0);
+        for (int k = 0; k < 8; k++) acc += texture2D(tDiffuse, vUv - d * amount * float(k) * 0.012 * smoothstep(0.15, 0.7, r));
+        vec4 col = acc / 8.0;
+        col.rgb *= 1.0 - 0.35 * smoothstep(0.45, 0.95, r);      // vignette
+        gl_FragColor = col;
+      }`
+  });
+  composer.addPass(speedPass);
+  composer.addPass(new OutputPass());
+  addEventListener('resize', () => { composer.setPixelRatio(Math.min(devicePixelRatio, 2)); composer.setSize(innerWidth, innerHeight); });
+}
 
 const SUN_DIR = V().setFromSphericalCoords(1, THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(150));
 function makeSky() {
@@ -349,17 +378,45 @@ function palmLeafGeo() {
   for (let k = 0; k < p.count; k++) { const z = p.getZ(k); p.setY(k, -0.12 * z * z); p.setX(k, p.getX(k) * (1 - z / 5)); }
   g.computeVertexNormals(); return g;
 }
+// foliage texture: painted leaves/needles with light and shade, so canopies aren't flat colour
+const foliageTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 2600; k++) { const v = 0.55 + Math.random() * 0.45; g.fillStyle = `rgba(${150 * v | 0},${200 * v | 0},${120 * v | 0},0.9)`;
+    g.save(); g.translate(Math.random() * w, Math.random() * h); g.rotate(Math.random() * 6.3); g.fillRect(-1, -5, 3, 10); g.restore(); }
+  for (let k = 0; k < 160; k++) { g.fillStyle = 'rgba(20,35,15,0.35)'; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 4 + Math.random() * 10, 0, 7); g.fill(); }
+}, true);
+foliageTex.repeat.set(3, 3);
+for (const k of ['pine', 'leaf', 'leaf2']) { MAT[k].map = foliageTex; MAT[k].flatShading = false; }
+MAT.rock.map = (() => { const t = new THREE.TextureLoader().load('assets/tex/rock_diff.jpg'); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+MAT.rock.color.set('#cfcac2'); MAT.rock.flatShading = false;
+// lumpy, irregular shapes instead of perfect cones and balls
+function lumpy(geo, amt, seed) {
+  const p = geo.attributes.position, v = V();
+  for (let k = 0; k < p.count; k++) {
+    v.fromBufferAttribute(p, k);
+    const n = 1 + amt * (Math.sin(v.x * 3.1 + seed) * Math.sin(v.y * 2.3 + seed * 2) + 0.5 * Math.sin(v.z * 4.7 + v.y * 1.3 + seed));
+    p.setXYZ(k, v.x * n, v.y * (1 + amt * 0.3 * Math.sin(v.x * 5 + seed)), v.z * n);
+  }
+  geo.computeVertexNormals(); return geo;
+}
 const M4 = (x, y, z, rx = 0, ry = 0, rz = 0, s = 1) => new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), V(s, s, s));
 const leafG = palmLeafGeo();
 const PARTS = {
-  pine: [[new THREE.CylinderGeometry(0.18, 0.3, 2.4, 6), MAT.bark, M4(0, 1.2, 0)], [new THREE.ConeGeometry(2.5, 4.4, 8), MAT.pine, M4(0, 3.8, 0)],
-         [new THREE.ConeGeometry(1.9, 3.8, 8), MAT.pine, M4(0, 5.8, 0, 0, 0.4)], [new THREE.ConeGeometry(1.2, 3.1, 8), MAT.pine, M4(0, 7.6, 0, 0, 0.8)]],
-  tree: [[new THREE.CylinderGeometry(0.22, 0.36, 3.4, 7), MAT.bark, M4(0, 1.7, 0)], [new THREE.IcosahedronGeometry(2.5, 1), MAT.leaf, M4(0, 4.8, 0)],
-         [new THREE.IcosahedronGeometry(1.8, 1), MAT.leaf2, M4(1.0, 5.8, 0.4)], [new THREE.IcosahedronGeometry(1.7, 1), MAT.leaf, M4(-1.1, 5.3, -0.5)]],
+  pine: [[new THREE.CylinderGeometry(0.16, 0.3, 3, 7), MAT.bark, M4(0, 1.5, 0)],
+         [lumpy(new THREE.ConeGeometry(2.6, 3.4, 14, 3), 0.16, 1), MAT.pine, M4(0, 3.3, 0)],
+         [lumpy(new THREE.ConeGeometry(2.1, 3.1, 14, 3), 0.16, 2), MAT.pine, M4(0, 4.9, 0, 0, 0.4)],
+         [lumpy(new THREE.ConeGeometry(1.6, 2.8, 12, 3), 0.15, 3), MAT.pine, M4(0, 6.4, 0, 0, 0.8)],
+         [lumpy(new THREE.ConeGeometry(0.95, 2.4, 10, 2), 0.12, 4), MAT.pine, M4(0, 7.9, 0, 0, 1.2)]],
+  tree: [[new THREE.CylinderGeometry(0.2, 0.38, 3.6, 8), MAT.bark, M4(0, 1.8, 0)],
+         [new THREE.CylinderGeometry(0.08, 0.13, 1.8, 6), MAT.bark, M4(0.55, 3.9, 0, 0, 0, -0.6)],
+         [lumpy(new THREE.IcosahedronGeometry(2.4, 3), 0.18, 1), MAT.leaf, M4(0, 4.9, 0)],
+         [lumpy(new THREE.IcosahedronGeometry(1.8, 3), 0.2, 2), MAT.leaf2, M4(1.2, 5.6, 0.5)],
+         [lumpy(new THREE.IcosahedronGeometry(1.7, 3), 0.2, 3), MAT.leaf, M4(-1.2, 5.3, -0.6)],
+         [lumpy(new THREE.IcosahedronGeometry(1.4, 3), 0.2, 4), MAT.leaf2, M4(0.2, 6.5, -0.3)]],
   palm: [[new THREE.CylinderGeometry(0.17, 0.26, 4.4, 8), MAT.palmTrunk, M4(0.15, 2.2, 0, 0, 0, -0.07)],
          [new THREE.CylinderGeometry(0.13, 0.17, 3.6, 8), MAT.palmTrunk, M4(0.6, 5.9, 0, 0, 0, -0.2)],
          ...Array.from({ length: 9 }, (_, k) => [leafG, MAT.palmLeaf, M4(0.95, 7.6, 0, 0.25 + (k % 2) * 0.2, k / 9 * Math.PI * 2, 0)])],
-  rock: [[new THREE.DodecahedronGeometry(1.3, 0), MAT.rock, M4(0, 0.4, 0)]],
+  rock: [[lumpy(new THREE.IcosahedronGeometry(1.3, 2), 0.25, 5), MAT.rock, M4(0, 0.4, 0)]],
   lamp: [[new THREE.CylinderGeometry(0.09, 0.14, 8.5, 8), MAT.dark, M4(0, 4.25, 0)], [new THREE.BoxGeometry(2.4, 0.12, 0.12), MAT.dark, M4(-1.1, 8.4, 0)],
          [new THREE.BoxGeometry(0.75, 0.16, 0.36), MAT.lampHead, M4(-2.2, 8.3, 0)]],
   building: [[new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), MAT.building, M4(0, 0, 0), true]],
@@ -384,6 +441,46 @@ function place(type, s, x, opt = {}) {
     if (!colliders.has(b)) colliders.set(b, []);
     colliders.get(b).push({ s: wrapS(s), x, r: opt.r || 0.4, msg: opt.solid });
   }
+}
+// grass: thousands of small clumps of blades beside the road, wherever the ground is grassy
+function buildGrass() {
+  const tex = canvasTex(128, 128, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    for (let k = 0; k < 70; k++) {
+      const x = Math.random() * w, ht = h * (0.45 + Math.random() * 0.55), bend = (Math.random() - 0.5) * 30, v = 0.6 + Math.random() * 0.4;
+      g.strokeStyle = `rgb(${90 * v | 0},${140 * v | 0},${50 * v | 0})`; g.lineWidth = 1.5 + Math.random() * 2;
+      g.beginPath(); g.moveTo(x, h); g.quadraticCurveTo(x + bend * 0.3, h - ht * 0.6, x + bend, h - ht); g.stroke();
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  const blade = new THREE.PlaneGeometry(1.3, 0.7).translate(0, 0.35, 0), b2 = blade.clone().rotateY(Math.PI / 2);
+  const geo = mergeTwo(blade, b2);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1, color: '#c8d8a8' });
+  const list = [], step = TOUCH ? 2.2 : 1.2;
+  for (let s = 0; s < L; s += step) {
+    const i = sIdx(s);
+    for (let n = 0; n < 4; n++) {
+      const x = (Math.random() < 0.5 ? -1 : 1) * rand(ROAD + 1.4, ROAD + 26);
+      const w = groundSplat(i, x, groundY(i, x) - P[i].y);
+      if (w[0] + w[3] < 0.6 || ZONE[i] === 'city' && Math.abs(x) < 13) continue;
+      const pos = trackPos(s + rand(-0.6, 0.6), x); pos.y = groundY(i, x) - 0.05;
+      const sc = rand(0.7, 1.4);
+      list.push(new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rand(0, 6.3), 0)), V(sc, sc * rand(0.8, 1.3), sc)));
+    }
+  }
+  const im = new THREE.InstancedMesh(geo, mat, list.length);
+  list.forEach((m, k) => im.setMatrixAt(k, m));
+  im.receiveShadow = true; scene.add(im);
+}
+function mergeTwo(a, b) {
+  const g = new THREE.BufferGeometry(), na = a.attributes.position.count;
+  for (const name of ['position', 'normal', 'uv']) {
+    const A = a.attributes[name].array, B = b.attributes[name].array, out = new Float32Array(A.length + B.length);
+    out.set(A); out.set(B, A.length); g.setAttribute(name, new THREE.BufferAttribute(out, a.attributes[name].itemSize));
+  }
+  const ia = a.index.array, ib = b.index.array, idx = new Uint16Array(ia.length + ib.length);
+  idx.set(ia); for (let k = 0; k < ib.length; k++) idx[ia.length + k] = ib[k] + na;
+  g.setIndex(new THREE.BufferAttribute(idx, 1)); return g;
 }
 function populate() {
   const side = () => (Math.random() < 0.5 ? -1 : 1);
@@ -413,6 +510,7 @@ function populate() {
       if (k % 17 === 0) place('tree', s, side() * rand(10.5, 12), { solid: 'TREE!', r: 0.45, yaw: rand(0, 6) });
     }
   }
+  buildGrass();
   const tmp = new THREE.Matrix4();
   for (const type in PARTS) {
     const list = placements[type]; if (!list.length) continue;
@@ -550,6 +648,7 @@ function poseRider(rd, o, time) {
     const hip = V(Hc.x + side * 0.11, Hc.y - 0.03, Hc.z);
     const inside = Math.sign(-hang) === side ? Math.abs(hang) : 0;
     let foot = V(side * 0.18, 0.43, -0.12), hint = V(side * (0.5 + inside * 1.4), 0.2, 1);
+    if (o.footDown && side === 1) { foot = V(0.46, 0.02, 0.08); hint = V(1, 0.4, 1); }
     if (o.kick && side === act) { foot = V(side * (0.35 + 0.7 * e), 0.62 + 0.28 * e, 0.08); hint = V(side * 0.3, 1, 0.7); }
     const [knee, fp] = ik2(hip, foot, 0.46, 0.46, hint);
     setLimb(rd.thigh[k], hip, knee); setLimb(rd.shin[k], knee, fp);
@@ -620,6 +719,7 @@ const RIVALS = [
   ['Nova Pell', '#2471a3'], ['Grinder', '#7b241c'], ['Tamsin Hex', '#d0d3d4']
 ];
 const player = {}, rivals = [], traffic = [], police = [];
+let lapStart = 0, lastLap = 0, bestLapRun = 0, recordMsg = '';
 let headlight = null, gear = 1, slowmo = 0, crashCam = 0, mirrorOn = true, replay = null;
 const COND = { tod: 'day', rain: false };
 // Difficulty: rival pace, how often rivals attack, how much hits hurt, how hard a bump must be to crash you,
@@ -668,7 +768,7 @@ function setupActors() {
 function resetRace() {
   Object.assign(player, { s: 0, x: 0, vx: 0, speed: 0, hp: 100, nitro: 40, lean: 0, invul: 0, cd: 0, act: null, boosting: false,
     down: 0, crashDir: 1, crashSpeed: 0, wheelie: 0, wheelieT: 0, wheelieDone: false });
-  REC.length = 0; replay = null; slowmo = 0; crashCam = 0;
+  REC.length = 0; replay = null; slowmo = 0; crashCam = 0; lapStart = 0; lastLap = 0; bestLapRun = 0; recordMsg = '';
   raceTime = 0; kos = 0; finishPlace = 0; shake = 0; messages = []; sparks = [];
   rivals.forEach((r, i) => Object.assign(r, {
     s: 6 + i * 6, x: LANES[i % 3] + rand(-0.6, 0.6), speed: 0, base: MAX * rand(0.86, 0.97) * LV.rival, hp: 100, down: 0, cd: rand(1, 3),
@@ -882,7 +982,7 @@ function onNet(m) {
   else if (m.t === 'hit') { if (player.down <= 0 && state === 'race') { hurt(m.dmg, m.dir, m.push); say((m.kick ? 'KICKED BY ' : 'HIT BY ') + rm.name, '#ff9a8a'); } }
   else if (m.t === 'hitAI' && mp.host) { const o = (m.cop ? police : rivals)[m.i]; if (o && o.down <= 0) hitAI(o, m.dmg, m.dir, m.kick); }
   else if (m.t === 'ai' && !mp.host) {
-    m.r.forEach((v, k) => { const o = rivals[k]; [o.s, o.x, o.targetX, o.down, o.act, o.actKick, o.actDir, o.speed, o.hp, o.flash] = v; });
+    m.r.forEach((v, k) => { const o = rivals[k]; [o.s, o.x, o.targetX, o.down, o.act, o.actKick, o.actDir, o.speed, o.hp, o.flash, o.boostT] = v; });
     m.c.forEach((v, k) => { const o = police[k]; [o.s, o.x, o.targetX, o.down, o.chasing, o.speed, o.act, o.actDir] = v; });
     m.tr.forEach((v, k) => { const o = traffic[k]; [o.s, o.x, o.speed] = v; });
   }
@@ -901,7 +1001,7 @@ function netTick(dt) {
     mp.aiT += dt;
     if (mp.aiT >= 1 / 10) {
       mp.aiT = 0;
-      mpSend({ t: 'ai', r: rivals.map(o => [o.s, o.x, o.targetX, o.down, o.act, o.actKick, o.actDir, o.speed, o.hp, o.flash]),
+      mpSend({ t: 'ai', r: rivals.map(o => [o.s, o.x, o.targetX, o.down, o.act, o.actKick, o.actDir, o.speed, o.hp, o.flash, o.boostT || 0]),
         c: police.map(o => [o.s, o.x, o.targetX, o.down, o.chasing, o.speed, o.act, o.actDir]),
         tr: traffic.map(o => [o.s, o.x, o.speed]) });
     }
@@ -951,9 +1051,15 @@ function updateRival(r, dt) {
     if (r.down <= 0) { r.hp = 100; r.x = clamp(r.x, -6, 6); }
   } else {
     let target = r.base; const gap = gapOfTotal(r.s, player.s);
-    if (gap < -150) target *= 1.12; else if (gap > 260) target *= 0.9;
+    // keep the race close: riders far behind you push harder, riders far ahead ease off a little
+    target *= 1 + clamp(-gap / 500, -0.12 * LV.rival, 0.22);
+    if (player.s > (LAPS - 1) * L) target *= 1.04;                  // everyone pushes on the last lap
+    // nitro bursts when chasing you down or defending a lead
+    r.boostT = Math.max(0, (r.boostT || 0) - dt);
+    if (state === 'race' && r.boostT <= 0 && Math.abs(gap) < 70 && Math.random() < dt * 0.06 * LV.attack + dt * 0.02) r.boostT = rand(1.5, 2.8);
+    if (r.boostT > 0) target *= 1.22;
     if (Math.abs(r.x) > ROAD + 0.9) target = OFF_LIMIT;
-    r.speed += (r.speed < target ? ACCEL * 0.8 : DECEL) * dt; r.speed = clamp(r.speed, 0, MAX * 1.15);
+    r.speed += (r.speed < target ? ACCEL * 0.8 : DECEL) * dt; r.speed = clamp(r.speed, 0, MAX * (r.boostT > 0 ? 1.3 : 1.15));
     r.laneT -= dt;
     if (r.laneT <= 0) { r.laneT = rand(2, 5); r.targetX = pick(LANES) + rand(-0.8, 0.8); }
     for (const c of traffic) { const g = gapOf(c.s, r.s); if (g > 0 && g < 45 && Math.abs(c.x - r.x) < 2.2) r.targetX = c.x > 0 ? c.x - 4.4 : c.x + 4.4; }
@@ -1036,16 +1142,21 @@ function update(dt) {
   pl.lean += ((steer * 0.42 * Math.min(1, sp * 1.5) + PUSH[i] * -pl.speed * pl.speed * 0.012) - pl.lean) * Math.min(1, 7 * dt);
 
   pl.boosting = ctl && key.boost() && pl.nitro > 0 && key.gas();
-  const top = (pl.boosting ? MAX * 1.4 : MAX) * (0.8 + 0.2 * pl.hp / 100);   // a damaged bike is slower
+  // slipstream: tuck in right behind another rider to go faster
+  let draft = false;
+  for (const o of rivals) { const g = gapOf(o.s, pl.s); if (o.down <= 0 && g > 2 && g < 14 && Math.abs(o.x - pl.x) < 1.4) draft = true; }
+  pl.draftT = draft ? Math.min(1, (pl.draftT || 0) + dt) : Math.max(0, (pl.draftT || 0) - dt * 2);
+  const top = (pl.boosting ? MAX * 1.4 : MAX) * (0.8 + 0.2 * pl.hp / 100) * (1 + 0.07 * pl.draftT);   // a damaged bike is slower
   if (pl.down > 0) pl.speed = Math.max(0, pl.speed - MAX * 0.75 * dt);
   else if (pl.bust > 0) pl.speed = Math.max(0, pl.speed - MAX * 2 * dt);
-  else if (ctl && key.gas()) pl.speed += ACCEL * dt * (pl.boosting ? 1.8 : 1) * (pl.wheelie > 0.25 ? 1.06 : 1);
+  else if (ctl && key.gas()) pl.speed += ACCEL * dt * (pl.boosting ? 1.8 : 1) * (1 + 0.3 * pl.draftT) * (pl.wheelie > 0.25 ? 1.06 : 1);
   else if (ctl && key.brake()) pl.speed += BRAKE * dt * (wet ? 0.65 : 1);
   else pl.speed += DECEL * dt;
   // wheelies when you launch hard from low speed, a stoppie when you brake hard at speed
   let wt = 0;
+  if (ctl && key.brake() && pl.speed > 3) wt = -0.04; else if (ctl && key.gas() && sp < 0.7) wt = 0.022;   // nose dips under braking, squats on the gas
   pl.wheelie += (wt - pl.wheelie) * Math.min(1, (wt > pl.wheelie ? 4.5 : 4) * dt);
-  if (pl.wheelie > 0.22) { pl.wheelieT += dt; if (pl.wheelieT > 1 && !pl.wheelieDone) { pl.wheelieDone = true; pl.nitro = Math.min(100, pl.nitro + 6); say('WHEELIE!  +NITRO', '#ffd84f'); } }
+  if (pl.wheelie > 0.3) { pl.wheelieT += dt; if (pl.wheelieT > 1 && !pl.wheelieDone) { pl.wheelieDone = true; pl.nitro = Math.min(100, pl.nitro + 6); say('WHEELIE!  +NITRO', '#ffd84f'); } }
   else { pl.wheelieT = 0; if (pl.wheelie < 0.05) pl.wheelieDone = false; }
   // tyres, wind and rain you can hear
   const screech = pl.down > 0 ? 0.12 * sp : ctl && key.brake() && sp > 0.3 ? (wet ? 0.04 : 0.12) * sp : Math.abs(pl.lean) > 0.36 && sp > 0.7 ? 0.04 : 0;
@@ -1102,6 +1213,19 @@ function update(dt) {
     else Sound.sirenLevel(0.07 * clamp(1 - Math.min(...chasers.map(c => Math.abs(gapOf(c.s, pl.s)))) / 350, 0.1, 1));
   }
   rank = 1 + rivals.filter(r => r.s > pl.s).length + (mp.on && mp.remote.s > pl.s ? 1 : 0);
+  // lap timing and saved records (kept per difficulty level on this device)
+  if (racing && Math.floor(pl.s / L) > Math.floor((pl.s - pl.speed * dt) / L) && pl.s > 10) {
+    const lt = raceTime - lapStart; lapStart = raceTime; lastLap = lt;
+    const key = 'voltline.bestlap.' + LV.label, best = +localStorage.getItem(key) || 0;
+    if (!bestLapRun || lt < bestLapRun) bestLapRun = lt;
+    if (!best || lt < best) { localStorage.setItem(key, lt.toFixed(3)); say('LAP ' + fmt(lt) + '  ·  NEW BEST LAP!', '#7f7'); }
+    else say('LAP ' + fmt(lt) + '   (best ' + fmt(best) + ')', '#dfe8f5');
+  }
+  if (racing && pl.s >= LAPS * L) {
+    const key = 'voltline.bestrace.' + LV.label, best = +localStorage.getItem(key) || 0;
+    if (!best || raceTime < best) { localStorage.setItem(key, raceTime.toFixed(3)); recordMsg = 'NEW RECORD TIME!'; }
+    else recordMsg = 'RECORD  ' + fmt(best);
+  }
   if (racing && pl.s >= LAPS * L) { state = 'finished'; finishPlace = rank; say(finishPlace === 1 ? 'YOU WIN!' : 'FINISHED P' + finishPlace, '#ff7'); }
 }
 
@@ -1232,13 +1356,16 @@ function syncScene() {
     if (rd.g.parent !== playerRig.lean) { playerRig.lean.add(rd.g); rd.g.position.set(0, 0, 0); rd.g.rotation.set(0, 0, 0); }
     // on grass or sand: a slow, smooth sway instead of a jitter
     const off = Math.abs(pl.x) > ROAD + 0.9 ? sp : 0;
-    playerRig.lean.rotation.z = pl.lean + off * (Math.sin(time * 5.3) * 0.03 + Math.sin(time * 2.1) * 0.02);
+    const stopped = pl.speed < 1.2 && state !== 'title';
+    pl.footLean = lerp(pl.footLean || 0, stopped ? -0.11 : 0, 0.1);   // stopped: lean onto the left foot
+    playerRig.lean.rotation.z = pl.lean + pl.footLean + off * (Math.sin(time * 5.3) * 0.03 + Math.sin(time * 2.1) * 0.02);
     const th = -pl.wheelie, zp = pl.wheelie >= 0 ? -0.7 : 0.76;   // pitch around the rear (wheelie) or front (stoppie) tyre
     playerRig.lean.rotation.x = th; playerRig.lean.position.set(0, zp * Math.sin(th) * (pl.wheelie >= 0 ? 1 : 1), zp * (1 - Math.cos(th)));
   }
   let look = 0, near = 6;
   for (const r of rivals) { const g = Math.abs(gapOf(r.s, pl.s)); if (r.down <= 0 && g < near) { near = g; look = clamp((r.x - pl.x) / 2, -1, 1); } }
   poseRider(playerRig.rider, {
+    footDown: pl.down <= 0 && pl.speed < 1.2 && state !== 'title',
     tuck: pl.down > 0 ? 0 : pl.boosting ? 1 : clamp((sp - 0.5) / 0.45, 0, 1), hang: pl.down > 0 ? 0 : clamp(pl.lean / 0.42, -1, 1), look, seed: 1,
     swing: pl.act && !pl.act.kick, kick: pl.act && pl.act.kick, dir: pl.act ? pl.act.dir : 1, t: pl.act ? pl.act.t : 0,
     flash: pl.invul > 0 && Math.floor(pl.invul * 20) % 2 === 0
@@ -1255,6 +1382,7 @@ function syncScene() {
       look: Math.abs(g) < 8 ? clamp((pl.x - r.x) / 2, -1, 1) : 0,
       swing: r.act > 0 && !r.actKick, kick: r.act > 0 && r.actKick, dir: r.actDir, t: 1 - r.act / 0.25, flash: r.flash > 0
     }, time);
+    r.rig.flame.visible = r.boostT > 0 && r.down <= 0; if (r.rig.flame.visible) r.rig.flame.scale.y = rand(0.7, 1.3);
     r.rig.root.visible = Math.abs(g) < 900;
   }
   for (const c of traffic) { orient(c.obj, c.s, c.x); c.obj.visible = Math.abs(gapOf(c.s, pl.s)) < 900; }
@@ -1408,6 +1536,9 @@ function drawHud() {
   ctx.font = 'bold 16px sans-serif'; ctx.fillStyle = '#c9d2df';
   const lap = Math.min(LAPS, Math.floor(pl.s / L) + 1);
   ctx.fillText('LAP ' + lap + '/' + LAPS + '   ' + fmt(raceTime) + '   KO ' + kos, 22, 80);
+  { const bl = +localStorage.getItem('voltline.bestlap.' + LV.label) || 0;
+    ctx.font = 'bold 12px sans-serif'; ctx.fillStyle = '#9fb0c4';
+    ctx.fillText('THIS LAP ' + fmt(Math.max(0, raceTime - lapStart)) + (bl ? '   BEST ' + fmt(bl) : ''), 22, 96 + 0); }
   bar(W - 240, 30, 216, 12, pl.hp / 100, pl.hp > 35 ? '#6fdc4a' : '#ff3b3b', 'HEALTH');
   bar(W - 240, 64, 216, 12, pl.nitro / 100, '#4aa8ff', 'NITRO');
   bar(W - 240, 98, 216, 12, heat / 100, heat >= LV.heat ? '#ff4040' : '#ff9a40', pursuit ? 'HEAT  ·  POLICE CHASING' : 'HEAT');
@@ -1455,6 +1586,7 @@ function drawHud() {
   if (mirrorOn && state === 'race' && pl.down <= 0) {
     const x = (W - MIRROR.w) / 2; ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 6; ctx.beginPath(); ctx.roundRect(x, MIRROR.y, MIRROR.w, MIRROR.h, 10); ctx.stroke();
   }
+  if (pl.draftT > 0.5 && pl.down <= 0 && state === 'race') centerText('SLIPSTREAM', H - 70, 16, '#9fdcff');
   if (pl.down > 0) centerText(pl.down > 1 ? 'CRASHED!' : 'GETTING BACK ON…', H / 2 + 60, 30, '#ffb08a');
   if (state === 'countdown') centerText(LV.label + '  ·  ' + (COND.tod.toUpperCase()) + (COND.rain ? '  ·  RAIN, WET ROAD' : '  ·  DRY'), H / 2 + 40, 20, '#dfe8f5');
   messages.forEach((m, k) => { ctx.globalAlpha = Math.min(1, m.t * 2); centerText(m.text, 160 + k * 44, 32, m.color); });
@@ -1464,7 +1596,8 @@ function drawHud() {
     ctx.fillStyle = 'rgba(5,8,15,0.55)'; ctx.fillRect(0, 0, W, H);
     if (state === 'finished') {
       centerText(finishPlace === 1 ? 'CHAMPION OF THE ROAD' : 'FINISHED  P' + finishPlace, 190, 48, finishPlace === 1 ? '#ffd84f' : '#9fd8ff');
-      centerText('TIME ' + fmt(raceTime) + '    KNOCKOUTS ' + kos, 260, 22, '#fff');
+      centerText('TIME ' + fmt(raceTime) + '    KNOCKOUTS ' + kos + (bestLapRun ? '    BEST LAP ' + fmt(bestLapRun) : ''), 250, 22, '#fff');
+      centerText(recordMsg, 288, 22, recordMsg.startsWith('NEW') ? '#7f7' : '#cfe');
     } else { centerText('WRECKED', 190, 64, '#ff3b3b'); centerText('You came off the bike.', 260, 20, '#fff'); }
     centerText((mp.on && !mp.host ? 'PRESS ENTER TO ASK FOR A REMATCH' : 'PRESS ENTER TO RIDE AGAIN') + '      R  WATCH REPLAY', 340, 22, '#fff');
   }
@@ -1491,7 +1624,11 @@ function frame(now) {
   while (d > 1e-6) { const st = Math.min(d, 1 / 30); update(st); time += st; d -= st; }
   syncScene();
   renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
-  renderer.render(scene, camera);
+  if (composer) {
+    const sp = state === 'race' && player.down <= 0 ? clamp((player.speed / MAX - 0.45) / 0.6, 0, 1) + (player.boosting ? 0.6 : 0) : 0;
+    speedPass.uniforms.amount.value = lerp(speedPass.uniforms.amount.value, sp, 0.1);
+    composer.render();
+  } else renderer.render(scene, camera);
   if (mirrorOn && state === 'race' && player.down <= 0) {
     // rear-view mirror: a second, small camera looking back over the bike
     const pl = player, i = sIdx(pl.s), b = trackPos(pl.s, pl.x);
