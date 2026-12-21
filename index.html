@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>VOLTLINE: Moto Brawl</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #0b0f16; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #0b0f16; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
   #hud { pointer-events: none; }
   #namebox { position: fixed; left: 50%; bottom: 4%; transform: translateX(-50%); display: none; text-align: center;
@@ -18,6 +18,31 @@
   #namebox button { font: bold 13px sans-serif; color: #111; background: #ffd84f; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; margin-top: 6px; }
   #namebox #mpcode { display: inline-block; width: 90px; font-size: 15px; padding: 5px 8px; margin: 6px 0 0; }
   #mpstatus { margin-top: 6px; min-height: 16px; color: #fff; font-size: 14px; letter-spacing: 1px; }
+  #touch { position: fixed; inset: 0; pointer-events: none; display: none; }
+  #touch button { pointer-events: auto; position: absolute; border-radius: 50%; border: 2px solid rgba(255,255,255,0.55);
+    background: rgba(15,20,30,0.38); color: #fff; font: bold 15px sans-serif; touch-action: none; -webkit-tap-highlight-color: transparent; }
+  #touch button.on { background: rgba(255,216,79,0.55); color: #111; }
+  #touch .steer { width: 92px; height: 92px; font-size: 34px; bottom: calc(20px + env(safe-area-inset-bottom)); }
+  #touch .left { left: calc(18px + env(safe-area-inset-left)); }
+  #touch .right { left: calc(124px + env(safe-area-inset-left)); }
+  #touch .gas { width: 100px; height: 100px; right: calc(18px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); background: rgba(40,150,60,0.45); }
+  #touch .brake { width: 72px; height: 72px; right: calc(130px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); background: rgba(170,40,40,0.45); }
+  #touch .nitro { width: 72px; height: 72px; right: calc(32px + env(safe-area-inset-right)); bottom: calc(132px + env(safe-area-inset-bottom)); background: rgba(40,110,220,0.5); }
+  #touch .atk { width: 58px; height: 58px; font-size: 11px; }
+  #touch .kl { left: calc(18px + env(safe-area-inset-left)); bottom: calc(128px + env(safe-area-inset-bottom)); }
+  #touch .cl { left: calc(84px + env(safe-area-inset-left)); bottom: calc(128px + env(safe-area-inset-bottom)); }
+  #touch .cr { right: calc(116px + env(safe-area-inset-right)); bottom: calc(102px + env(safe-area-inset-bottom)); }
+  #touch .kr { right: calc(124px + env(safe-area-inset-right)); bottom: calc(168px + env(safe-area-inset-bottom)); }
+  #tstart { position: fixed; left: 50%; top: 66%; transform: translateX(-50%); display: none; font: bold 20px sans-serif; letter-spacing: 2px;
+    color: #111; background: #ffd84f; border: 0; border-radius: 10px; padding: 12px 30px; cursor: pointer; }
+  #tstart.low { top: 72%; }
+  #tstart.side { left: auto; right: calc(16px + env(safe-area-inset-right)); top: 42%; transform: none; }
+  #rotate { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 30px;
+    background: rgba(5,8,15,0.92); color: #ffd84f; font: bold 22px sans-serif; z-index: 10; }
+  @media (max-height: 460px) {
+    #namebox { bottom: 2%; font-size: 11px; } #namebox input { padding: 5px 10px; font-size: 16px; margin-top: 3px; }
+    #namebox .cond, #namebox .mp { margin-top: 6px; } #namebox button { padding: 5px 10px; }
+  }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
              color: #fff; font: bold 22px sans-serif; letter-spacing: 2px; }
 </style>
@@ -32,6 +57,14 @@
 <div id="loading">LOADING…</div>
 <canvas id="gl"></canvas>
 <canvas id="hud"></canvas>
+<div id="touch">
+  <button class="steer left" data-k="ArrowLeft">◀</button><button class="steer right" data-k="ArrowRight">▶</button>
+  <button class="atk kl" data-a="-1,1">KICK<br>◀</button><button class="atk cl" data-a="-1,0">CLUB<br>◀</button>
+  <button class="atk cr" data-a="1,0">CLUB<br>▶</button><button class="atk kr" data-a="1,1">KICK<br>▶</button>
+  <button class="nitro" data-k="Space">NITRO</button><button class="brake" data-k="ArrowDown">BRAKE</button><button class="gas" data-k="ArrowUp">GAS</button>
+</div>
+<button id="tstart">START ▶</button>
+<div id="rotate">Turn your phone sideways to ride 🏍️</div>
 <div id="namebox">YOUR RIDER NAME<input id="pname" maxlength="12" placeholder="TYPE YOUR NAME" autocomplete="off">
   <div class="cond">TIME <select id="ctime"><option value="random">Random</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select>
   &nbsp; WEATHER <select id="cweather"><option value="random">Random</option><option value="dry">Dry</option><option value="rain">Rain</option></select></div>
@@ -39,7 +72,7 @@
     <button id="mphost">HOST A RACE</button> &nbsp;or&nbsp; <input id="mpcode" maxlength="5" placeholder="CODE"> <button id="mpjoin">JOIN</button>
     <div id="mpstatus"></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="audio.js?v=10"></script>
-<script type="module" src="main.js?v=10"></script>
+<script src="audio.js?v=13"></script>
+<script type="module" src="main.js?v=13"></script>
 </body>
 </html>

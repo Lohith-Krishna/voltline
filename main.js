@@ -594,6 +594,27 @@ const gapOf = (a, b) => { let d = wrapS(a) - wrapS(b); if (d > L / 2) d -= L; if
 
 // ---------------------------------------------------------------- input
 const nameBox = document.getElementById('namebox'), nameInput = document.getElementById('pname');
+// ---- touch controls (phones and tablets)
+const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+const touchEl = document.getElementById('touch'), tStart = document.getElementById('tstart'), rotateEl = document.getElementById('rotate');
+const pressEnter = () => dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' }));
+tStart.onclick = () => { readName(); pressEnter(); };
+for (const b of touchEl.querySelectorAll('button')) {
+  const k = b.dataset.k, a = b.dataset.a;
+  const down = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) {} b.classList.add('on');
+    if (k) keys[k] = true; else { const [dir, kick] = a.split(','); attack(+dir, kick === '1'); } };
+  const up = e => { e.preventDefault(); b.classList.remove('on'); if (k) keys[k] = false; };
+  b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+}
+function touchUi() {
+  const playing = state === 'race' || state === 'countdown';
+  touchEl.style.display = TOUCH && playing ? 'block' : 'none';
+  const showStart = state === 'title' || state === 'finished' || state === 'wrecked';
+  tStart.style.display = showStart && !(mp.on && !mp.host && state === 'title') ? 'block' : 'none';
+  tStart.textContent = state === 'title' ? (mp.on ? 'START RACE ▶' : 'START ▶') : mp.on && !mp.host ? 'ASK FOR REMATCH ▶' : 'RIDE AGAIN ▶';
+  tStart.classList.toggle('low', state !== 'title'); tStart.classList.toggle('side', state === 'title' && TOUCH);
+  rotateEl.style.display = TOUCH && innerHeight > innerWidth ? 'flex' : 'none';
+}
 document.getElementById('mphost').onclick = () => hostRace();
 document.getElementById('mpjoin').onclick = () => joinRace();
 let playerName = (localStorage.getItem('voltline.name') || '').toUpperCase();
@@ -1244,13 +1265,14 @@ function drawHud() {
     centerText('VOLTLINE', 130, 84, '#ff6a3c');
     centerText('MOTO BRAWL', 192, 24, '#ffd9a0');
     ctx.font = '16px sans-serif'; ctx.fillStyle = '#e8ecf2'; ctx.textAlign = 'center';
+    if (TOUCH) return;
     ['↑ / W  throttle        ↓ / S  brake      ← → / A D  steer', 'J / K  club left / right        Q / E  kick left / right',
      'SHIFT or SPACE (with throttle)  nitro      M  music      V  mirror      R  instant replay', 'City → beaches → mountain pass → forest.  Grab N canisters for nitro.',
      'Ride rough (hits, crashes, nitro) and the police will chase you.', `${LAPS} laps against 7 riders. Crash and you get back on, but you lose time.`].forEach((l, k) => ctx.fillText(l, W / 2, 238 + k * 27));
     if (Math.floor(performance.now() / 500) % 2) centerText('TYPE YOUR NAME BELOW, THEN PRESS ENTER', 410, 20, '#fff');
     return;
   }
-  const pl = player, sp = pl.speed / MAX;
+  const pl = player, sp = pl.speed / MAX, SY = TOUCH ? 10 : H - 84, SX = TOUCH ? W / 2 + MIRROR.w / 2 + 12 : W - 150;
   const tagged = [...rivals, ...police]; if (mp.on) tagged.push(mp.remote);
   for (const r of tagged) {           // name tags over nearby riders
     const g = gapOf(r.s, pl.s); if (r.down > 0 || g < 2 || g > 45) continue;
@@ -1274,12 +1296,12 @@ function drawHud() {
   for (const p of sparks) { ctx.fillStyle = p.color; ctx.globalAlpha = Math.min(1, p.t * 2); ctx.fillRect(p.x, p.y, 4, 4); }
   ctx.globalAlpha = 1;
   ctx.fillStyle = 'rgba(10,14,22,0.5)';
-  ctx.beginPath(); ctx.roundRect(10, 12, 290, 100, 10); ctx.roundRect(W - 252, 10, 240, 114, 10); ctx.roundRect(W - 150, H - 84, 140, 76, 10); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(10, 12, 290, 100, 10); ctx.roundRect(W - 252, 10, 240, 114, 10); ctx.roundRect(SX, SY, 140, 76, 10); ctx.fill();
   ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.font = 'bold 44px sans-serif'; ctx.fillStyle = pl.boosting ? '#ffcc55' : '#fff';
-  ctx.fillText(Math.round(pl.speed * 3.6), W - 22, H - 30);
-  ctx.font = 'bold 13px sans-serif'; ctx.fillStyle = '#bcc6d6'; ctx.fillText('KM/H', W - 22, H - 14);
-  ctx.textAlign = 'left'; ctx.font = 'bold 22px sans-serif'; ctx.fillStyle = '#ffd84f'; ctx.fillText(pl.speed < 0.5 ? 'N' : String(gear), W - 140, H - 30);
-  ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = '#bcc6d6'; ctx.fillText('GEAR', W - 140, H - 14);
+  ctx.fillText(Math.round(pl.speed * 3.6), SX + 128, SY + 54);
+  ctx.font = 'bold 13px sans-serif'; ctx.fillStyle = '#bcc6d6'; ctx.fillText('KM/H', SX + 128, SY + 70);
+  ctx.textAlign = 'left'; ctx.font = 'bold 22px sans-serif'; ctx.fillStyle = '#ffd84f'; ctx.fillText(pl.speed < 0.5 ? 'N' : String(gear), SX + 10, SY + 54);
+  ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = '#bcc6d6'; ctx.fillText('GEAR', SX + 10, SY + 70);
   ctx.textAlign = 'left'; ctx.font = 'bold 40px sans-serif'; ctx.fillStyle = '#fff';
   ctx.fillText('P' + (state === 'finished' ? finishPlace : rank), 22, 54);
   ctx.font = 'bold 16px sans-serif'; ctx.fillStyle = '#c9d2df'; ctx.fillText('/ ' + (rivals.length + 1 + (mp.on ? 1 : 0)), 94, 54);
@@ -1320,7 +1342,8 @@ function drawHud() {
   if (mi < order.length - 1) { const o = order[mi + 1]; ctx.fillStyle = '#b5f0b0'; ctx.fillText('▼ BEHIND  ' + o.name.toUpperCase() + '  ' + Math.round(pl.s - o.s) + ' m', W / 2, H - 24); }
   // minimap
   if (!MAP) mapPts();
-  const mx = W - 150 - MAP.w - 16, my = H - 12 - MAP.h - 12;
+  let mx = W - 150 - MAP.w - 16, my = H - 12 - MAP.h - 12;
+  if (TOUCH) { const k = 96 / 136; ctx.save(); ctx.translate(W / 2 - MIRROR.w / 2 - 12 - 104, 18); ctx.scale(k, k); mx = 0; my = 0; }
   ctx.fillStyle = 'rgba(10,14,22,0.5)'; ctx.beginPath(); ctx.roundRect(mx - 8, my - 8, MAP.w + 16, MAP.h + 16, 8); ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2.5; ctx.beginPath();
   MAP.pts.forEach(([x, y], k) => k ? ctx.lineTo(mx + x, my + y) : ctx.moveTo(mx + x, my + y)); ctx.closePath(); ctx.stroke();
@@ -1328,6 +1351,7 @@ function drawHud() {
   if (mp.on) { const [x, y] = mapXY(mp.remote.s, mx, my); ctx.fillStyle = '#e63946'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); }
   for (const o of police) { const [x, y] = mapXY(o.s, mx, my); ctx.fillStyle = o.chasing && Math.floor(performance.now() / 200) % 2 ? '#ff3030' : '#3a7bff'; ctx.fillRect(x - 3, y - 3, 6, 6); }
   { const [x, y] = mapXY(pl.s, mx, my); ctx.fillStyle = '#ffd84f'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); }
+  if (TOUCH) ctx.restore();
   // rear-view mirror frame (the picture itself is rendered by three.js)
   if (mirrorOn && state === 'race' && pl.down <= 0) {
     const x = (W - MIRROR.w) / 2; ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 6; ctx.beginPath(); ctx.roundRect(x, MIRROR.y, MIRROR.w, MIRROR.h, 10); ctx.stroke();
@@ -1381,7 +1405,8 @@ function frame(now) {
   }
   drawHud();
   const showBox = state === 'title';
-  if ((nameBox.style.display === 'block') !== showBox) { nameBox.style.display = showBox ? 'block' : 'none'; if (showBox) nameInput.focus(); }
+  if ((nameBox.style.display === 'block') !== showBox) { nameBox.style.display = showBox ? 'block' : 'none'; if (showBox && !TOUCH) nameInput.focus(); }
+  touchUi();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
