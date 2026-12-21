@@ -1124,7 +1124,7 @@ function beginRace(x) {
 }
 function startMp() {                               // host only
   if (!mp.on || !mp.host) return;
-  pickConditions(); const lv = pickLevel();
+  const lv = pickLevel(); pickConditions();
   mpSend({ t: 'start', cond: { tod: COND.tod, rain: COND.rain }, lv });
   beginRace(-2.3);
 }
@@ -1412,7 +1412,8 @@ const rain = (() => {
 function pickConditions() {
   const t = document.getElementById('ctime').value, w = document.getElementById('cweather').value;
   COND.tod = t === 'random' ? pick(['day', 'day', 'sunset', 'night']) : t;
-  COND.rain = w === 'random' ? Math.random() < 0.3 : w === 'rain';
+  // Beginner never gets surprise rain; it only rains there if you pick Rain yourself
+  COND.rain = w === 'random' ? LV !== LEVELS.beginner && Math.random() < 0.3 : w === 'rain';
   applyConditions();
 }
 function applyConditions() {
